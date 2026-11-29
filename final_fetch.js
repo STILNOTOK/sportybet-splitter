@@ -18,8 +18,7 @@ const BASE_URL = process.env.BASE_URL || 'http://localhost:9000';
 const MONGO_URI = process.env.MONGO_URI || 'mongodb+srv://<user>:<password>@cluster0.xxxxx.mongodb.net/sportybet';
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_key_123';
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
-const SPORTS_DB_KEY = process.env.SPORTS_DB_KEY || '3'; // Free tier key
-const API_FOOTBALL_KEY = process.env.API_FOOTBALL_KEY; // Optional
+const SPORTS_DB_KEY = process.env.SPORTS_DB_KEY || '123'; // ✅ Updated to the new free key
 
 const openai = new OpenAI({ apiKey: OPENAI_API_KEY });
 
@@ -42,7 +41,7 @@ const userSchema = new mongoose.Schema({
 const User = mongoose.model('User', userSchema);
 
 // ==========================================
-// 3. AUTHENTICATION (Keep as is)
+// 3. AUTHENTICATION
 // ==========================================
 app.post('/api/register', async (req, res) => {
     try {
@@ -80,7 +79,7 @@ function authenticateToken(req, res, next) {
 }
 
 // ==========================================
-// 4. PAYSTACK (Keep as is)
+// 4. PAYSTACK
 // ==========================================
 app.post('/api/subscribe', authenticateToken, async (req, res) => {
     const email = req.user.email; 
@@ -112,26 +111,32 @@ app.get('/verify-payment', async (req, res) => {
 });
 
 // ==========================================
-// 5. NEW: FETCH DAILY MATCHES & FORM (TheSportsDB)
+// 5. FETCH DAILY MATCHES & FORM (TheSportsDB)
 // ==========================================
 app.get('/api/daily-matches', authenticateToken, async (req, res) => {
     try {
-        const sport = req.query.sport || 'Soccer'; // 'Soccer' or 'Basketball'
-        const leagueId = sport === 'Basketball' ? '4387' : '4328'; // Example league IDs
-
-        // 1. Fetch today's fixtures
+        const sport = req.query.sport || 'Soccer'; 
         const today = new Date().toISOString().split('T')[0];
         const eventsUrl = `https://www.thesportsdb.com/api/v1/json/${SPORTS_DB_KEY}/eventsday.php?d=${today}&s=${sport}`;
+        
         const eventsRes = await fetch(eventsUrl);
-        const eventsData = await eventsRes.json();
+        const text = await eventsRes.text();
+
+        // ✅ SAFE JSON PARSING
+        let eventsData;
+        try {
+            eventsData = JSON.parse(text);
+        } catch (e) {
+            console.error("TheSportsDB returned non-JSON:", text.substring(0, 100));
+            return res.status(400).json({ error: "TheSportsDB is currently unavailable or the free key has expired. Please try again later." });
+        }
 
         if (!eventsData.events) {
             return res.status(400).json({ error: `No ${sport} matches found for today.` });
         }
 
-        // 2. Fetch recent form for each team (last 5 matches)
         const matchesWithForm = [];
-        for (const event of eventsData.events.slice(0, 20)) { // Limit to 20 to avoid rate limits
+        for (const event of eventsData.events.slice(0, 15)) { // Limit to 15 to avoid rate limits
             let homeForm = "N/A", awayForm = "N/A";
             
             try {
@@ -185,7 +190,7 @@ app.get('/api/daily-matches', authenticateToken, async (req, res) => {
 });
 
 // ==========================================
-// 6. AI BETTING ASSISTANT (With Form Analysis)
+// 6. AI BETTING ASSISTANT
 // ==========================================
 app.post('/api/ai-bet', authenticateToken, async (req, res) => {
     try {
@@ -201,7 +206,6 @@ app.post('/api/ai-bet', authenticateToken, async (req, res) => {
             return res.status(400).json({ error: "No matches provided for AI analysis." });
         }
 
-        // Prepare match data for the AI, including form
         const matchData = customMatches.map(m => ({
             match: m.match,
             homeForm: m.homeForm,
@@ -240,8 +244,6 @@ app.post('/api/ai-bet', authenticateToken, async (req, res) => {
             return res.status(400).json({ error: "AI could not find a suitable combination." });
         }
 
-        // Since we are using external data, we can't directly book to SportyBet without odds.
-        // We return the AI's analysis. You can extend this to map back to SportyBet if needed.
         res.json({ 
             reasoning: aiResponse.reasoning,
             selectedMatches: aiResponse.selectedMatches
@@ -256,7 +258,7 @@ app.post('/api/ai-bet', authenticateToken, async (req, res) => {
 // ==========================================
 // 7. MANUAL SPLIT (Keep as is)
 // ==========================================
-// ... (Include your existing tryBookGroup, fetchMatches, and /api/split routes here) ...
+// ... (Your existing tryBookGroup, fetchMatches, checkLimit, and /api/split/shuffle routes) ...
 
 const PORT = process.env.PORT || 9000;
 app.listen(PORT, '0.0.0.0', () => { console.log(`Server running on port ${PORT}`); });

@@ -12,6 +12,7 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.12.2",
     "nodemailer": "^10.6.1",
+    "openai": "^7.65.0",
     "paystack-api": "^2.0.6"
   }
 }

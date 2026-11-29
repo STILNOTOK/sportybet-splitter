@@ -119,11 +119,50 @@ app.get('/verify-payment', async (req, res) => {
 });
 
 // ==========================================
-// 5. AI BETTING ASSISTANT (OpenAI)
+// 5. FETCH DAILY MATCHES (FOR THE AI)
+// ==========================================
+app.get('/api/daily-matches', authenticateToken, async (req, res) => {
+    try {
+        const sport = req.query.sport || 'football'; // 'football' or 'basketball'
+        const sportId = sport === 'basketball' ? 'sr:sport:2' : 'sr:sport:1';
+        
+        // Fetch upcoming matches from SportyBet
+        const url = `${BASE}/api/ng/factsCenter/pcUpcomingEvents?sportId=${sportId}&marketId=1&pageSize=50&pageNum=1&order=0`;
+        const response = await fetch(url, { headers: HEADERS });
+        const json = await response.json();
+
+        if (!json || !json.data || !json.data.events) {
+            return res.status(400).json({ error: "Could not fetch matches." });
+        }
+
+        // Format matches for the frontend
+        const formattedMatches = json.data.events.map(event => {
+            // We grab the first available market (usually 1X2 or Winner)
+            const market = event.markets[0];
+            return {
+                id: event.eventId,
+                match: `${event.homeTeamName} vs ${event.awayTeamName}`,
+                league: event.sport.category.tournament.name,
+                startTime: new Date(event.estimateStartTime).toLocaleTimeString(),
+                odds: market.outcomes[0].odds,
+                marketId: market.id,
+                outcomeId: market.outcomes[0].id,
+                specifier: market.specifier || undefined
+            };
+        });
+
+        res.json({ matches: formattedMatches });
+    } catch (e) {
+        res.status(500).json({ error: e.message });
+    }
+});
+
+// ==========================================
+// 6. AI BETTING ASSISTANT
 // ==========================================
 app.post('/api/ai-bet', authenticateToken, async (req, res) => {
     try {
-        const { originalCode, userPrompt } = req.body;
+        const { userPrompt, customMatches } = req.body;
         const userEmail = req.user.email;
         const user = await User.findOne({ email: userEmail });
 
@@ -131,37 +170,30 @@ app.post('/api/ai-bet', authenticateToken, async (req, res) => {
             return res.status(403).json({ error: "AI Betting Assistant is a Premium feature. Please subscribe." });
         }
 
-        const matches = await fetchMatches(originalCode);
-        if (!matches) return res.status(400).json({ error: "Invalid code." });
+        if (!customMatches || customMatches.length === 0) {
+            return res.status(400).json({ error: "No matches provided for AI analysis." });
+        }
 
-        const matchData = matches.map(m => ({
-            id: m.eventId,
-            match: `${m.homeTeamName || ''} vs ${m.awayTeamName || ''}`,
-            odds: m.odds || (m.markets && m.markets[0].outcomes && m.markets[0].outcomes[0].odds)
-        }));
-
-        // The AI is now instructed to decide the number of matches based on the user's prompt
-        const systemPrompt = `You are an elite sports betting analyst. You have been given a list of matches with their current odds. 
-        The user has a specific request: "${userPrompt}".
+        const systemPrompt = `You are an elite sports betting analyst. You have been given a list of matches with their odds. 
+        User request: "${userPrompt}".
         
-        Your task is to critically analyze these matches and select the optimal number of bets that fulfill the user's request. 
-        - If they ask for "safe" bets, pick fewer matches with the lowest odds.
-        - If they ask for a "big odds" accumulator, pick more matches.
-        - Use your knowledge of team names and the odds to make smart decisions.
+        Analyze the odds. Lower odds = higher probability of winning. Pick the optimal games that match the user's request.
         
-        You MUST return your response as a valid JSON object with the following structure:
+        You MUST return a valid JSON object with this exact structure:
         {
             "reasoning": [
-                { "match": "Team A vs Team B", "explanation": "Why this is a good pick." }
+                { "match": "Team A vs Team B", "explanation": "Why this is a safe pick." }
             ],
-            "selectedEventIds": ["id1", "id2", "id3"] // Pick as many or as few as you see fit based on the prompt
+            "selectedMatches": [
+                { "eventId": "id1", "marketId": "1", "outcomeId": "1", "specifier": "total=2.5" }
+            ]
         }`;
 
         const completion = await openai.chat.completions.create({
             model: "gpt-4o-mini",
             messages: [
                 { role: "system", content: systemPrompt },
-                { role: "user", content: JSON.stringify(matchData) }
+                { role: "user", content: JSON.stringify(customMatches) }
             ],
             response_format: { type: "json_object" },
             temperature: 0.3,
@@ -169,17 +201,22 @@ app.post('/api/ai-bet', authenticateToken, async (req, res) => {
 
         const aiResponse = JSON.parse(completion.choices[0].message.content);
         
-        if (!aiResponse.selectedEventIds || aiResponse.selectedEventIds.length < 2) {
-            return res.status(400).json({ error: "AI could not find a suitable combination (needs at least 2 matches)." });
+        if (!aiResponse.selectedMatches || aiResponse.selectedMatches.length < 2) {
+            return res.status(400).json({ error: "AI could not find a suitable combination." });
         }
 
-        const selectedMatches = matches.filter(m => aiResponse.selectedEventIds.includes(m.eventId));
+        // Map AI output to the format our booking function needs
+        const finalSelections = aiResponse.selectedMatches.map(s => {
+            const sel = { eventId: s.eventId, marketId: String(s.marketId), outcomeId: String(s.outcomeId) };
+            if (s.specifier) sel.specifier = s.specifier;
+            return sel;
+        });
 
-        // Use existing function to generate the code
-        const generated = await tryBookGroup(selectedMatches, selectedMatches, true, new Set());
+        // Generate the code using the specific selections
+        const generated = await tryBookCustomSelections(finalSelections);
 
         if (!generated.success) {
-            return res.status(400).json({ error: "SportyBet rejected the AI's combination. Try a different prompt." });
+            return res.status(400).json({ error: "SportyBet rejected the AI's code. Try again." });
         }
 
         res.json({ 
@@ -191,28 +228,32 @@ app.post('/api/ai-bet', authenticateToken, async (req, res) => {
 
     } catch (e) {
         console.error("AI Error:", e);
-        res.status(500).json({ error: "AI analysis failed. Please try again." });
+        res.status(500).json({ error: e.message || "AI analysis failed." });
     }
 });
 
 // ==========================================
-// 6. SPORTYBET LOGIC (Keep as is)
+// 7. BOOKING LOGIC
 // ==========================================
-async function checkLimit(email) {
-    const user = await User.findOne({ email });
-    if (user && user.isPremium && user.validUntil > new Date()) return { allowed: true, isPremium: true };
-    const now = new Date();
-    const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    if (!user) return { allowed: false, error: "User not found." };
-    if (!user.lastSplitDate || user.lastSplitDate < oneWeekAgo) {
-        user.splitCount = 1; user.lastSplitDate = now; await user.save();
-        return { allowed: true, isPremium: false, remaining: 1 };
-    }
-    if (user.splitCount >= 2) return { allowed: false, error: "Free limit reached (2 splits/week). Subscribe to Premium." };
-    user.splitCount += 1; user.lastSplitDate = now; await user.save();
-    return { allowed: true, isPremium: false, remaining: 0 };
+async function tryBookCustomSelections(selections) {
+    try {
+        const payload = { products: [1], source: "web", acceptOddsChanges: true, stake: 10, orderType: 2, selections };
+        const bookRes = await fetch(`${BASE}/api/ng/orders/share`, { method: 'POST', headers: HEADERS, body: JSON.stringify(payload) });
+        const bookData = await bookRes.json();
+        const generatedCode = bookData.data && bookData.data.shareCode;
+        
+        if (bookData && bookData.bizCode === 10000 && generatedCode) {
+            let computedOdds = 1;
+            // We don't have odds in this simple payload, so we just return the code
+            return { success: true, newCode: generatedCode, url: `http://www.sportybet.com/ng/?shareCode=${generatedCode}`, odds: "See SportyBet" };
+        }
+        return { success: false };
+    } catch (err) { return { success: false }; }
 }
 
+// ==========================================
+// 8. MANUAL SPLIT/SHUFFLE (Kept as fallback)
+// ==========================================
 function shuffleArray(arr) {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
@@ -289,6 +330,21 @@ async function tryBookGroup(initialGroup, fullPool, isStrict, usedIds) {
         await new Promise(r => setTimeout(r, 2500));
     }
     return { success: false };
+}
+
+async function checkLimit(email) {
+    const user = await User.findOne({ email });
+    if (user && user.isPremium && user.validUntil > new Date()) return { allowed: true, isPremium: true };
+    const now = new Date();
+    const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    if (!user) return { allowed: false, error: "User not found." };
+    if (!user.lastSplitDate || user.lastSplitDate < oneWeekAgo) {
+        user.splitCount = 1; user.lastSplitDate = now; await user.save();
+        return { allowed: true, isPremium: false, remaining: 1 };
+    }
+    if (user.splitCount >= 2) return { allowed: false, error: "Free limit reached (2 splits/week). Subscribe to Premium." };
+    user.splitCount += 1; user.lastSplitDate = now; await user.save();
+    return { allowed: true, isPremium: false, remaining: 0 };
 }
 
 app.post('/api/split', authenticateToken, async (req, res) => {

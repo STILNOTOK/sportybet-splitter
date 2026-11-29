@@ -2,6 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const OpenAI = require('openai');
 const app = express();
 
 app.use(express.json());
@@ -16,6 +17,9 @@ const PLAN_CODE = process.env.PAYSTACK_PLAN_CODE || 'PLN_YOUR_WEEKLY_PLAN_CODE_H
 const BASE_URL = process.env.BASE_URL || 'http://localhost:9000';
 const MONGO_URI = process.env.MONGO_URI || 'mongodb+srv://<user>:<password>@cluster0.xxxxx.mongodb.net/sportybet';
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_key_123';
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+
+const openai = new OpenAI({ apiKey: OPENAI_API_KEY });
 
 const HEADERS = {
     'Accept': 'application/json',
@@ -36,7 +40,7 @@ mongoose.connect(MONGO_URI)
 const userSchema = new mongoose.Schema({
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     password: { type: String, required: true },
-    isVerified: { type: Boolean, default: true }, // Set to true for immediate launch
+    isVerified: { type: Boolean, default: true },
     isPremium: { type: Boolean, default: false },
     validUntil: { type: Date, default: null },
     splitCount: { type: Number, default: 0 },
@@ -45,24 +49,19 @@ const userSchema = new mongoose.Schema({
 const User = mongoose.model('User', userSchema);
 
 // ==========================================
-// 3. AUTHENTICATION ROUTES
+// 3. AUTHENTICATION
 // ==========================================
 app.post('/api/register', async (req, res) => {
     try {
         const { email, password } = req.body;
         let user = await User.findOne({ email });
         if (user) return res.status(400).json({ error: "User already exists" });
-
         const salt = await bcrypt.genSalt(10);
         const hashedPassword = await bcrypt.hash(password, salt);
-        
         user = new User({ email, password: hashedPassword, isVerified: true });
         await user.save();
-
         res.json({ message: "Registration successful. Please login." });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
+    } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 app.post('/api/login', async (req, res) => {
@@ -70,31 +69,25 @@ app.post('/api/login', async (req, res) => {
         const { email, password } = req.body;
         const user = await User.findOne({ email });
         if (!user) return res.status(400).json({ error: "Invalid credentials" });
-
         const isMatch = await bcrypt.compare(password, user.password);
         if (!isMatch) return res.status(400).json({ error: "Invalid credentials" });
-
         const token = jwt.sign({ email: user.email }, JWT_SECRET, { expiresIn: '7d' });
         res.json({ token, isPremium: user.isPremium });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
-    }
+    } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 function authenticateToken(req, res, next) {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.split(' ')[1];
     if (!token) return res.status(401).json({ error: "Please login first." });
-
     jwt.verify(token, JWT_SECRET, (err, user) => {
-        if (err) return res.status(403).json({ error: "Session expired. Please login again." });
-        req.user = user; 
-        next();
+        if (err) return res.status(403).json({ error: "Session expired." });
+        req.user = user; next();
     });
 }
 
 // ==========================================
-// 4. PAYSTACK ROUTES
+// 4. PAYSTACK
 // ==========================================
 app.post('/api/subscribe', authenticateToken, async (req, res) => {
     const email = req.user.email; 
@@ -102,140 +95,121 @@ app.post('/api/subscribe', authenticateToken, async (req, res) => {
         const response = await fetch('https://api.paystack.co/transaction/initialize', {
             method: 'POST',
             headers: { Authorization: `Bearer ${PAYSTACK_SECRET}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                email: email,
-                plan: PLAN_CODE,
-                callback_url: `${BASE_URL}/verify-payment?email=${encodeURIComponent(email)}`
-            })
+            body: JSON.stringify({ email, plan: PLAN_CODE, callback_url: `${BASE_URL}/verify-payment?email=${encodeURIComponent(email)}` })
         });
         const data = await response.json();
         if (!data.status) return res.status(400).json({ error: data.message });
         res.json({ url: data.data.authorization_url });
-    } catch (error) {
-        res.status(500).json({ error: "Failed to initialize payment." });
-    }
+    } catch (error) { res.status(500).json({ error: "Failed to initialize payment." }); }
 });
 
 app.get('/verify-payment', async (req, res) => {
     const { reference, email } = req.query;
     if (!reference) return res.redirect('/?error=missing_reference');
-
     try {
         const response = await fetch(`https://api.paystack.co/transaction/verify/${reference}`, {
-            method: 'GET',
-            headers: { Authorization: `Bearer ${PAYSTACK_SECRET}` }
+            method: 'GET', headers: { Authorization: `Bearer ${PAYSTACK_SECRET}` }
         });
         const data = await response.json();
-
         if (data.status && data.data.status === 'success') {
-            await User.findOneAndUpdate(
-                { email: email },
-                { isPremium: true, validUntil: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) },
-                { upsert: true }
-            );
+            await User.findOneAndUpdate({ email }, { isPremium: true, validUntil: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) }, { upsert: true });
             res.redirect(`/?premium=success`);
-        } else {
-            res.redirect('/?error=payment_failed');
-        }
-    } catch (error) {
-        res.redirect('/?error=verification_error');
-    }
+        } else { res.redirect('/?error=payment_failed'); }
+    } catch (error) { res.redirect('/?error=verification_error'); }
 });
 
 // ==========================================
-// 5. AI PREDICTION FEATURE (BET BETTER API)
+// 5. AI BETTING ASSISTANT (OpenAI)
 // ==========================================
-app.post('/api/predict', authenticateToken, async (req, res) => {
+app.post('/api/ai-bet', authenticateToken, async (req, res) => {
     try {
-        const { originalCode } = req.body;
+        const { originalCode, userPrompt } = req.body;
         const userEmail = req.user.email;
         const user = await User.findOne({ email: userEmail });
 
         if (!user || !user.isPremium) {
-            return res.status(403).json({ error: "AI Prediction is a Premium feature. Please subscribe." });
+            return res.status(403).json({ error: "AI Betting Assistant is a Premium feature. Please subscribe." });
         }
 
-        // 1. Fetch matches from the SportyBet code
         const matches = await fetchMatches(originalCode);
         if (!matches) return res.status(400).json({ error: "Invalid code." });
 
-        // 2. Extract team names and query Bet Better API
-        const predictions = [];
-        // Limit to 5 matches to keep it fast
-        for (const match of matches.slice(0, 5)) { 
-            let homeTeam = match.homeTeamName || "";
-            let awayTeam = match.awayTeamName || "";
-            
-            // Clean up team names
-            homeTeam = homeTeam.replace(" FC", "").trim();
-            awayTeam = awayTeam.replace(" FC", "").trim();
+        const matchData = matches.map(m => ({
+            id: m.eventId,
+            match: `${m.homeTeamName || ''} vs ${m.awayTeamName || ''}`,
+            odds: m.odds || (m.markets && m.markets[0].outcomes && m.markets[0].outcomes[0].odds)
+        }));
 
-            // Note: You must find the correct league slug for your matches. 
-            // Bet Better supports: 'epl', 'la-liga', 'serie-a', 'bundesliga', 'nba', etc.
-            // For testing, we use 'epl' as an example.
-            const leagueSlug = 'epl'; 
+        // The AI is now instructed to decide the number of matches based on the user's prompt
+        const systemPrompt = `You are an elite sports betting analyst. You have been given a list of matches with their current odds. 
+        The user has a specific request: "${userPrompt}".
+        
+        Your task is to critically analyze these matches and select the optimal number of bets that fulfill the user's request. 
+        - If they ask for "safe" bets, pick fewer matches with the lowest odds.
+        - If they ask for a "big odds" accumulator, pick more matches.
+        - Use your knowledge of team names and the odds to make smart decisions.
+        
+        You MUST return your response as a valid JSON object with the following structure:
+        {
+            "reasoning": [
+                { "match": "Team A vs Team B", "explanation": "Why this is a good pick." }
+            ],
+            "selectedEventIds": ["id1", "id2", "id3"] // Pick as many or as few as you see fit based on the prompt
+        }`;
 
-            try {
-                const apiRes = await fetch(`https://betbetter.world/api/picks/${leagueSlug}`);
-                const apiData = await apiRes.json();
-                
-                // Find the prediction that matches our teams
-                const matchingPick = apiData.picks?.find(p => 
-                    p.game.toLowerCase().includes(homeTeam.toLowerCase()) || 
-                    p.game.toLowerCase().includes(awayTeam.toLowerCase())
-                );
+        const completion = await openai.chat.completions.create({
+            model: "gpt-4o-mini",
+            messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: JSON.stringify(matchData) }
+            ],
+            response_format: { type: "json_object" },
+            temperature: 0.3,
+        });
 
-                if (matchingPick) {
-                    predictions.push({
-                        match: `${homeTeam} vs ${awayTeam}`,
-                        pick: matchingPick.selection,
-                        probability: `${matchingPick.modelProbabilityPct}%`,
-                        fairOdds: matchingPick.fairOdds,
-                        confidence: matchingPick.confidence,
-                        verdict: matchingPick.verdict
-                    });
-                }
-            } catch (e) {
-                console.log(`Could not fetch prediction for ${homeTeam} vs ${awayTeam}`);
-            }
+        const aiResponse = JSON.parse(completion.choices[0].message.content);
+        
+        if (!aiResponse.selectedEventIds || aiResponse.selectedEventIds.length < 2) {
+            return res.status(400).json({ error: "AI could not find a suitable combination (needs at least 2 matches)." });
         }
 
-        res.json({ predictions });
+        const selectedMatches = matches.filter(m => aiResponse.selectedEventIds.includes(m.eventId));
+
+        // Use existing function to generate the code
+        const generated = await tryBookGroup(selectedMatches, selectedMatches, true, new Set());
+
+        if (!generated.success) {
+            return res.status(400).json({ error: "SportyBet rejected the AI's combination. Try a different prompt." });
+        }
+
+        res.json({ 
+            reasoning: aiResponse.reasoning,
+            code: generated.newCode,
+            url: generated.url,
+            odds: generated.odds
+        });
 
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        console.error("AI Error:", e);
+        res.status(500).json({ error: "AI analysis failed. Please try again." });
     }
 });
 
 // ==========================================
-// 6. SPORTYBET LOGIC
+// 6. SPORTYBET LOGIC (Keep as is)
 // ==========================================
 async function checkLimit(email) {
     const user = await User.findOne({ email });
-    
-    if (user && user.isPremium && user.validUntil > new Date()) {
-        return { allowed: true, isPremium: true };
-    }
-
+    if (user && user.isPremium && user.validUntil > new Date()) return { allowed: true, isPremium: true };
     const now = new Date();
     const oneWeekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-
     if (!user) return { allowed: false, error: "User not found." };
-
     if (!user.lastSplitDate || user.lastSplitDate < oneWeekAgo) {
-        user.splitCount = 1;
-        user.lastSplitDate = now;
-        await user.save();
+        user.splitCount = 1; user.lastSplitDate = now; await user.save();
         return { allowed: true, isPremium: false, remaining: 1 };
     }
-
-    if (user.splitCount >= 2) {
-        return { allowed: false, error: "Free limit reached (2 splits/week). Please subscribe to Premium." };
-    }
-
-    user.splitCount += 1;
-    user.lastSplitDate = now;
-    await user.save();
+    if (user.splitCount >= 2) return { allowed: false, error: "Free limit reached (2 splits/week). Subscribe to Premium." };
+    user.splitCount += 1; user.lastSplitDate = now; await user.save();
     return { allowed: true, isPremium: false, remaining: 0 };
 }
 
@@ -257,8 +231,7 @@ function formatSelectionsForSportyBet(group) {
             if (market.specifier) specifier = market.specifier;
             if (market.outcomes && market.outcomes.length > 0) outcomeId = String(market.outcomes[0].id);
         } else if (g.marketId && g.outcomeId) {
-            marketId = String(g.marketId);
-            outcomeId = String(g.outcomeId);
+            marketId = String(g.marketId); outcomeId = String(g.outcomeId);
             if (g.specifier) specifier = g.specifier;
         }
         const sel = { eventId: g.eventId, marketId, outcomeId };
@@ -284,7 +257,6 @@ async function tryBookGroup(initialGroup, fullPool, isStrict, usedIds) {
     let currentGroup = [...initialGroup];
     let attempts = 0;
     let deadEventIds = new Set();
-
     while (currentGroup.length > 0 && attempts < 15) {
         attempts++;
         const formattedSelections = formatSelectionsForSportyBet(currentGroup);
@@ -293,16 +265,14 @@ async function tryBookGroup(initialGroup, fullPool, isStrict, usedIds) {
             const bookRes = await fetch(`${BASE}/api/ng/orders/share`, { method: 'POST', headers: HEADERS, body: JSON.stringify(payload) });
             const bookData = await bookRes.json();
             const generatedCode = bookData.data && bookData.data.shareCode;
-
             if (bookData && bookData.bizCode === 10000 && generatedCode) {
                 let computedOdds = 1;
                 currentGroup.forEach(g => {
                     let oddVal = g.odds ? parseFloat(g.odds) : (g.markets?.[0]?.outcomes?.[0]?.odds ? parseFloat(g.markets[0].outcomes[0].odds) : 0);
                     if (oddVal > 0) computedOdds *= oddVal;
                 });
-                return { success: true, newCode: generatedCode, url: `http://www.sportybet.com/ng/?shareCode=${generatedCode}`, odds: computedOdds.toFixed(2), matchCount: currentGroup.length };
+                return { success: true, newCode: generatedCode, url: `http://www.sportybet.com/ng/?shareCode=${generatedCode}`, odds: computedOdds.toFixed(2) };
             } 
-            
             if (bookData && bookData.data && bookData.data.unavailableOutcomes) {
                 const badEventId = bookData.data.unavailableOutcomes[0].eventId;
                 deadEventIds.add(badEventId);
@@ -311,35 +281,26 @@ async function tryBookGroup(initialGroup, fullPool, isStrict, usedIds) {
                     if (currentGroup.length >= initialGroup.length) break;
                     if (!deadEventIds.has(m.eventId) && !currentGroup.find(x => x.eventId === m.eventId)) {
                         if (isStrict && usedIds.has(m.eventId)) continue;
-                        currentGroup.push(m);
-                        if (isStrict) usedIds.add(m.eventId);
+                        currentGroup.push(m); if (isStrict) usedIds.add(m.eventId);
                     }
                 }
-            } else {
-                return { success: false };
-            }
+            } else { return { success: false }; }
         } catch (err) { return { success: false }; }
         await new Promise(r => setTimeout(r, 2500));
     }
     return { success: false };
 }
 
-// ==========================================
-// 7. SPLIT & SHUFFLE ROUTES
-// ==========================================
 app.post('/api/split', authenticateToken, async (req, res) => {
     try {
         const { originalCode, groupSize, maxGroups } = req.body;
         const limitStatus = await checkLimit(req.user.email);
         if (!limitStatus.allowed) return res.status(403).json({ error: limitStatus.error });
-
         const matches = await fetchMatches(originalCode);
         if (!matches || matches.length < groupSize) return res.status(400).json({ error: "Invalid code or not enough matches." });
-
         const generated = [];
         let availablePool = shuffleArray(matches); 
         let globalUsedIds = new Set();
-
         for (let i = 0; i < maxGroups; i++) {
             let initialGroup = [];
             for (let m of availablePool) {
@@ -350,7 +311,6 @@ app.post('/api/split', authenticateToken, async (req, res) => {
             const result = await tryBookGroup(initialGroup, availablePool, true, globalUsedIds);
             if (result.success) generated.push(result);
         }
-
         if (generated.length === 0) return res.status(400).json({ error: "SportyBet rejected all groups." });
         res.json({ codes: generated });
     } catch (e) { res.status(500).json({ error: e.message }); }
@@ -361,10 +321,8 @@ app.post('/api/shuffle', authenticateToken, async (req, res) => {
         const { originalCode, groupSize, maxGroups } = req.body;
         const limitStatus = await checkLimit(req.user.email);
         if (!limitStatus.allowed) return res.status(403).json({ error: limitStatus.error });
-
         const matches = await fetchMatches(originalCode);
         if (!matches || matches.length < groupSize) return res.status(400).json({ error: "Invalid code or not enough matches." });
-
         const generated = [];
         for (let i = 0; i < maxGroups; i++) {
             const shuffledPool = shuffleArray(matches);
@@ -372,7 +330,6 @@ app.post('/api/shuffle', authenticateToken, async (req, res) => {
             const result = await tryBookGroup(initialGroup, shuffledPool, false, new Set());
             if (result.success) generated.push(result);
         }
-
         if (generated.length === 0) return res.status(400).json({ error: "SportyBet rejected all groups." });
         res.json({ codes: generated });
     } catch (e) { res.status(500).json({ error: e.message }); }

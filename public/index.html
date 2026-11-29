@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AI Sports Betting Assistant</title>
+    <title>SportyBet Splitter</title>
     <style>
         :root { --bg: #121212; --card: #1e1e1e; --accent: #00e676; --text: #fff; --muted: #aaa; --purple: #9c27b0; }
         body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 20px; display: flex; justify-content: center; margin: 0; }
@@ -70,6 +70,7 @@
         .btn-subscribe { padding: 12px; background: var(--purple); color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; font-size: 16px; margin-top: 10px; transition: 0.2s;}
         .btn-subscribe:hover { background: #7b1fa2; }
         
+        /* Reverted Disclaimer */
         .disclaimer { margin-top: 20px; font-size: 12px; color: #ff5252; background: rgba(255, 82, 82, 0.05); padding: 10px; border-radius: 6px; border: 1px dashed #ff5252; line-height: 1.4; text-align: center; }
     </style>
 </head>
@@ -77,8 +78,8 @@
 
 <div class="container">
     <div class="header">
-        <h1>⚽ AI Sports Betting Assistant</h1>
-        <p style="color: var(--muted);">Let the AI fetch matches, analyze form, and build the safest codes for you.</p>
+        <h1>SportyBet Splitter</h1>
+        <p style="color: var(--muted);">Drop suspended matches and generate multiple codes instantly.</p>
     </div>
 
     <!-- Auth Section -->
@@ -100,7 +101,7 @@
         <!-- Daily Matches Card -->
         <div class="card">
             <h2>📅 Daily Match Spreadsheet</h2>
-            <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Load games to see their recent form. Our AI uses critical thinking to analyze momentum and team history.</p>
+            <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Load games to see their recent form. The AI analyzes team history and momentum.</p>
             
             <div class="btn-load-group">
                 <button class="btn-load" onclick="loadMatches('Soccer')">Load Today's Football</button>
@@ -147,8 +148,9 @@
             <button class="btn-subscribe" onclick="subscribe()">Subscribe Now (₦200/week)</button>
         </div>
 
+        <!-- Reverted Disclaimer -->
         <div class="disclaimer">
-            <strong>⚠️ BET RESPONSIBLY:</strong> This tool does not guarantee winning. AI analysis uses mathematical implied probability based on recent form. Please bet wisely. 18+ only.
+            <strong>⚠️ BET RESPONSIBLY:</strong> This tool does not guarantee winning. Odds and match availability are based on SportyBet's live API and are subject to change. Please bet wisely and only with money you can afford to lose. 18+ only.
         </div>
     </div>
 </div>

@@ -2,7 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const OpenAI = require('openai'); // We use OpenAI SDK format for Groq
+const OpenAI = require('openai'); 
 const app = express();
 
 app.use(express.json());
@@ -19,7 +19,7 @@ const MONGO_URI = process.env.MONGO_URI || 'mongodb+srv://<user>:<password>@clus
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_key_123';
 const SPORTS_DB_KEY = '123'; 
 
-// Initialize Groq (It uses the exact same SDK as OpenAI, but points to Groq's servers)
+// Initialize Groq
 const groq = new OpenAI({
     apiKey: process.env.GROQ_API_KEY,
     baseURL: "https://api.groq.com/openai/v1",
@@ -139,7 +139,8 @@ app.get('/api/daily-matches', authenticateToken, async (req, res) => {
         if (!eventsData.events) return res.status(400).json({ error: `No ${sport} matches found today.` });
 
         const matchesWithForm = [];
-        for (const event of eventsData.events.slice(0, 15)) { 
+        // Increased to 20 matches to give you more options
+        for (const event of eventsData.events.slice(0, 20)) { 
             let homeForm = "N/A", awayForm = "N/A";
             try {
                 const homeRes = await fetch(`https://www.thesportsdb.com/api/v1/json/${SPORTS_DB_KEY}/eventslast.php?id=${event.idHomeTeam}`);
@@ -172,7 +173,7 @@ app.get('/api/daily-matches', authenticateToken, async (req, res) => {
 });
 
 // ==========================================
-// 6. AI BETTING ASSISTANT (Groq - Llama 3)
+// 6. AI BETTING ASSISTANT (Groq)
 // ==========================================
 app.post('/api/ai-bet', authenticateToken, async (req, res) => {
     try {
@@ -195,29 +196,28 @@ app.post('/api/ai-bet', authenticateToken, async (req, res) => {
         
         Your task:
         1. Analyze the form (e.g., W-W-W-D-W shows strong momentum).
-        2. Use your historical knowledge of these teams. Consider factors like: Are they top teams? Are they known for choking? Do they have strong home advantage?
-        3. CRITICAL THINKING: Think about potential scenarios. If a big team is on a losing streak, are they likely to bounce back? 
-        4. Pick the optimal games that match the user's request. (If they ask for "safe", pick fewer games. If they ask for "big odds", pick more).
+        2. Use your historical knowledge of these teams. 
+        3. Pick the optimal games that match the user's request.
         
         You MUST return a valid JSON object with this exact structure:
         {
             "reasoning": [
-                { "match": "Team A vs Team B", "explanation": "Why this is a safe pick based on form and team history." }
+                { "match": "Team A vs Team B", "explanation": "Why this is a safe pick." }
             ],
             "selectedMatches": [
                 { "matchId": "id1" }
             ]
         }`;
 
-        // Using Groq's Llama 3.3 70B model (Very Smart, Free, Fast)
+        // Using the stable Groq model
         const completion = await groq.chat.completions.create({
-            model: "llama-3.3-70b-versatile",
+            model: "llama-3.1-70b-versatile", 
             messages: [
                 { role: "system", content: systemPrompt },
                 { role: "user", content: JSON.stringify(matchData) }
             ],
             response_format: { type: "json_object" },
-            temperature: 0.3, // Low temperature for logical analysis
+            temperature: 0.3, 
         });
 
         const aiResponse = JSON.parse(completion.choices[0].message.content);
@@ -232,8 +232,9 @@ app.post('/api/ai-bet', authenticateToken, async (req, res) => {
         });
 
     } catch (e) {
-        console.error("AI Error:", e);
-        res.status(500).json({ error: "AI analysis failed. Please try again." });
+        console.error("AI Error Details:", e);
+        // Send exact error to frontend so you can see what's wrong
+        res.status(500).json({ error: e.message || "AI analysis failed." });
     }
 });
 

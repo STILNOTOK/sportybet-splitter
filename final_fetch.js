@@ -139,7 +139,6 @@ app.get('/api/daily-matches', authenticateToken, async (req, res) => {
         if (!eventsData.events) return res.status(400).json({ error: `No ${sport} matches found today.` });
 
         const matchesWithForm = [];
-        // Increased to 20 matches to give you more options
         for (const event of eventsData.events.slice(0, 20)) { 
             let homeForm = "N/A", awayForm = "N/A";
             try {
@@ -209,9 +208,9 @@ app.post('/api/ai-bet', authenticateToken, async (req, res) => {
             ]
         }`;
 
-        // Using the stable Groq model
+        // UPDATED MODEL HERE
         const completion = await groq.chat.completions.create({
-            model: "llama-3.1-70b-versatile", 
+            model: "llama-3.3-70b-versatile", 
             messages: [
                 { role: "system", content: systemPrompt },
                 { role: "user", content: JSON.stringify(matchData) }
@@ -233,7 +232,6 @@ app.post('/api/ai-bet', authenticateToken, async (req, res) => {
 
     } catch (e) {
         console.error("AI Error Details:", e);
-        // Send exact error to frontend so you can see what's wrong
         res.status(500).json({ error: e.message || "AI analysis failed." });
     }
 });

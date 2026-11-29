@@ -23,30 +23,18 @@
         .user-bar { text-align: right; margin-bottom: 20px; color: var(--muted); font-size: 14px; }
         .logout { color: #ff5252; cursor: pointer; margin-left: 10px; text-decoration: underline; }
 
-        /* Daily Matches */
-        .btn-load-group { display: flex; gap: 10px; margin-bottom: 15px; }
-        .btn-load { flex: 1; padding: 12px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; background: #ff9800; color: #000; font-size: 15px; transition: 0.2s;}
-        .btn-load:hover { background: #f57c00; }
-        
-        .table-wrapper { max-height: 400px; overflow-y: auto; background: #1a1a1a; border-radius: 8px; margin-bottom: 15px; border: 1px solid #333; }
-        table { width: 100%; border-collapse: collapse; }
-        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #333; font-size: 14px; }
-        th { background: #252525; position: sticky; top: 0; z-index: 1; }
-        tr:hover { background: #2a2a2a; }
-        .form-badge { display: inline-block; padding: 3px 6px; border-radius: 4px; font-weight: bold; font-size: 11px; margin-right: 2px; }
-        .form-W { background: #00e676; color: #000; }
-        .form-D { background: #ffc107; color: #000; }
-        .form-L { background: #ff5252; color: #fff; }
+        /* Inputs */
+        .form-group { margin-bottom: 20px; }
+        .form-group label { display: block; margin-bottom: 8px; font-weight: bold; color: #ddd; font-size: 15px; }
+        input, textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #333; background: #2a2a2a; color: white; font-family: inherit; font-size: 16px; box-sizing: border-box; resize: vertical;}
+        input:focus, textarea:focus { outline: none; border-color: var(--accent); }
 
         /* AI Prompt */
-        textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #333; background: #2a2a2a; color: white; font-family: inherit; margin-bottom: 10px; font-size: 14px; box-sizing: border-box; resize: vertical; }
-        textarea:focus, input:focus { outline: none; border-color: var(--accent); }
         .btn-ai { width: 100%; padding: 15px; background: var(--purple); color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 16px; transition: 0.2s;}
         .btn-ai:hover { background: #7b1fa2; }
 
         /* Manual Split */
         .manual-section { border-top: 1px solid #333; padding-top: 20px; margin-top: 20px; }
-        .manual-section input { width: 100%; padding: 12px; margin-bottom: 10px; border-radius: 8px; border: 1px solid #333; background: #2a2a2a; color: white; text-transform: uppercase; font-size: 16px; box-sizing: border-box;}
         .btn-group { display: flex; gap: 10px; }
         .btn-split, .btn-shuffle { flex: 1; padding: 12px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 15px; transition: 0.2s;}
         .btn-split { background: var(--accent); color: #000; }
@@ -98,40 +86,29 @@
             <span class="logout" onclick="logout()">Logout</span>
         </div>
 
-        <!-- Daily Matches Card -->
+        <!-- AI Assistant Card -->
         <div class="card">
-            <h2>📅 Daily Match Spreadsheet</h2>
-            <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Load games to see their recent form. The AI analyzes team history and momentum.</p>
+            <h2>🧠 AI Betting Assistant</h2>
+            <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Paste a SportyBet code and tell the AI exactly what you want. It will analyze the odds and build the perfect code.</p>
             
-            <div class="btn-load-group">
-                <button class="btn-load" onclick="loadMatches('Soccer')">Load Today's Football</button>
-                <button class="btn-load" onclick="loadMatches('Basketball')">Load Today's Basketball</button>
+            <div class="form-group">
+                <label>Original SportyBet Code</label>
+                <input type="text" id="aiCode" placeholder="e.g. V4WNW6" style="text-transform: uppercase;" autocomplete="off">
             </div>
 
-            <div id="matchesTableContainer" class="table-wrapper" style="display: none;">
-                <table id="matchesTable">
-                    <thead>
-                        <tr>
-                            <th style="width: 40px;"><input type="checkbox" id="selectAll" onclick="toggleAll(this)" checked></th>
-                            <th>Time</th>
-                            <th>Match</th>
-                            <th>Home Form</th>
-                            <th>Away Form</th>
-                        </tr>
-                    </thead>
-                    <tbody></tbody>
-                </table>
+            <div class="form-group">
+                <label>What do you want the AI to do?</label>
+                <textarea id="aiPrompt" rows="3" placeholder="E.g., 'Give me the 5 safest games', 'Build a 10-game accumulator', or 'Select 3 matches with the lowest odds'."></textarea>
             </div>
 
-            <textarea id="aiPrompt" rows="3" placeholder="Tell the AI what to do. E.g., 'Pick the 5 safest games based on their form' or 'Build a 10-game accumulator from these'."></textarea>
-            <button class="btn-ai" onclick="runAIAnalysis()">🧠 ANALYZE SELECTED & BUILD CODE</button>
+            <button class="btn-ai" onclick="runAIAnalysis()">🤖 ASK AI TO BUILD CODE</button>
         </div>
 
         <!-- Manual Split Card -->
         <div class="card manual-section">
             <h2>🔧 Manual Split/Shuffle</h2>
-            <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Use this if you already have a SportyBet booking code.</p>
-            <input type="text" id="bookingCode" placeholder="e.g. V4WNW6" autocomplete="off">
+            <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Use this if you just want to split your code into random groups.</p>
+            <input type="text" id="bookingCode" placeholder="e.g. V4WNW6" style="text-transform: uppercase;" autocomplete="off">
             <div class="btn-group">
                 <button class="btn-split" onclick="processCode('split')">STRICT SPLIT</button>
                 <button class="btn-shuffle" onclick="processCode('shuffle')">SHUFFLE</button>
@@ -157,7 +134,6 @@
 
 <script>
     let isLoginMode = true;
-    let loadedMatches = [];
 
     // ==========================================
     // AUTHENTICATION LOGIC
@@ -213,84 +189,26 @@
     }
 
     // ==========================================
-    // FETCH DAILY MATCHES
-    // ==========================================
-    async function loadMatches(sport) {
-        const token = localStorage.getItem('token');
-        const container = document.getElementById('matchesTableContainer');
-        const tbody = document.querySelector('#matchesTable tbody');
-        const loading = document.getElementById('loading');
-        
-        loading.style.display = 'block';
-        container.style.display = 'none';
-        
-        try {
-            const res = await fetch('/api/daily-matches?sport=' + sport, {
-                headers: { 'Authorization': `Bearer ${token}` }
-            });
-            
-            let data;
-            try { data = await res.json(); } catch(e) { return alert("Failed to read data. TheSportsDB might be temporarily down."); }
-            
-            if (data.error) return alert(data.error);
-            
-            loadedMatches = data.matches;
-            tbody.innerHTML = '';
-            
-            loadedMatches.forEach((m, index) => {
-                const tr = document.createElement('tr');
-                
-                const formatForm = (form) => {
-                    if (!form || form === 'N/A') return '<span class="form-badge" style="background:#555;">N/A</span>';
-                    return form.split(' - ').map(res => `<span class="form-badge form-${res}">${res}</span>`).join('');
-                };
-
-                tr.innerHTML = `
-                    <td><input type="checkbox" class="match-cb" data-index="${index}" checked></td>
-                    <td>${m.time || 'TBD'}</td>
-                    <td><strong>${m.match}</strong><br><small style="color:#aaa;">${m.league}</small></td>
-                    <td>${formatForm(m.homeForm)}</td>
-                    <td>${formatForm(m.awayForm)}</td>
-                `;
-                tbody.appendChild(tr);
-            });
-            
-            container.style.display = 'block';
-        } catch (err) {
-            alert("Network error while loading matches.");
-        } finally {
-            loading.style.display = 'none';
-        }
-    }
-
-    function toggleAll(source) {
-        document.querySelectorAll('.match-cb').forEach(cb => cb.checked = source.checked);
-    }
-
-    // ==========================================
-    // AI ANALYSIS
+    // CUSTOM AI ANALYSIS
     // ==========================================
     async function runAIAnalysis() {
+        const code = document.getElementById('aiCode').value.trim();
         const prompt = document.getElementById('aiPrompt').value.trim();
         const token = localStorage.getItem('token');
         const resultsDiv = document.getElementById('results');
         const loading = document.getElementById('loading');
         
+        if (!code) return alert("Please enter a SportyBet code first.");
         if (!prompt) return alert("Please tell the AI what you want it to do.");
-        
-        const selectedCheckboxes = document.querySelectorAll('.match-cb:checked');
-        const selectedMatches = Array.from(selectedCheckboxes).map(cb => loadedMatches[cb.dataset.index]);
-        
-        if (selectedMatches.length < 2) return alert("Please select at least 2 matches for the AI to analyze.");
 
-        resultsDiv.innerHTML = '<p style="color: #9c27b0; font-weight: bold; text-align: center;">🧠 AI is analyzing form, momentum, and team history...</p>';
+        resultsDiv.innerHTML = '<p style="color: #9c27b0; font-weight: bold; text-align: center;">🧠 AI is analyzing the odds and building your code...</p>';
         loading.style.display = 'block';
         
         try {
             const res = await fetch('/api/ai-bet', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                body: JSON.stringify({ userPrompt: prompt, customMatches: selectedMatches })
+                body: JSON.stringify({ originalCode: code, userPrompt: prompt })
             });
             const data = await res.json();
             
@@ -307,10 +225,11 @@
                         </div>`;
             });
 
-            html += `<h3 style="color: #00e676; margin-top: 20px;">🎯 AI Selected Matches</h3>`;
-            data.selectedMatches.forEach(m => {
-                html += `<div class="result-card" style="border-left-color: #9c27b0;"><p><strong>${m.match}</strong></p></div>`;
-            });
+            html += `<h3 style="color: #00e676; margin-top: 20px;">🎯 Generated Code</h3>`;
+            html += `<div class="result-card" style="border-left-color: #9c27b0;">
+                        <p style="color: #aaa; font-size: 14px; margin: 0 0 10px 0;">Total Odds: <strong>${data.odds}</strong></p>
+                        <a href="${data.url}" target="_blank" style="color: #9c27b0; font-weight: bold; font-size: 18px;">Code: ${data.code}</a>
+                    </div>`;
                     
             resultsDiv.innerHTML = html;
         } catch (err) { 

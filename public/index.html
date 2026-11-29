@@ -3,144 +3,125 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SportyBet AI Splitter</title>
+    <title>AI Sports Betting Assistant</title>
     <style>
-        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
-        body { background-color: #121212; color: #ffffff; display: flex; justify-content: center; padding: 40px 20px; margin: 0; }
-        .container { background: #1e1e1e; padding: 30px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); width: 100%; max-width: 800px; }
-        h1 { text-align: center; color: #00e676; margin-bottom: 5px; }
-        p.subtitle { text-align: center; color: #aaa; margin-bottom: 30px; font-size: 14px; }
-        .form-group { margin-bottom: 20px; }
-        label { display: block; margin-bottom: 8px; font-weight: bold; color: #ddd; }
-        input, textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #333; background: #2a2a2a; color: white; font-size: 16px; font-family: inherit; }
-        input:focus, textarea:focus { outline: none; border-color: #00e676; }
-        .row { display: flex; gap: 15px; }
-        .row .form-group { flex: 1; }
+        :root { --bg: #121212; --card: #1e1e1e; --accent: #00e676; --text: #fff; --muted: #aaa; }
+        body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', sans-serif; padding: 20px; display: flex; justify-content: center; }
+        .container { max-width: 900px; width: 100%; }
+        .card { background: var(--card); border-radius: 12px; padding: 25px; margin-bottom: 25px; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
+        h1, h2, h3 { margin-top: 0; }
+        .header { text-align: center; margin-bottom: 30px; }
+        .header h1 { color: var(--accent); }
         
-        #authSection { background: #252525; border: 1px solid #00e676; padding: 20px; border-radius: 8px; margin-bottom: 25px; }
-        #authSection h3 { color: #00e676; margin-top: 0; text-align: center; }
-        .btn-auth { background: #00e676; color: #000; width: 100%; padding: 12px; border: none; border-radius: 5px; font-weight: bold; cursor: pointer; margin-top: 10px; }
-        .toggle-text { text-align: center; margin-top: 15px; cursor: pointer; color: #aaa; font-size: 14px; text-decoration: underline; }
-        
+        /* Auth Section */
+        #authSection input, #authSection button { width: 100%; padding: 12px; margin-bottom: 10px; border-radius: 8px; border: 1px solid #333; background: #2a2a2a; color: white; }
+        #authSection button { background: var(--accent); color: #000; font-weight: bold; cursor: pointer; }
+        .toggle-link { text-align: center; color: var(--muted); cursor: pointer; text-decoration: underline; }
+
+        /* Main App */
         #appSection { display: none; }
-        .user-info { text-align: right; font-size: 14px; margin-bottom: 15px; color: #aaa; }
-        .logout-btn { color: #ff5252; cursor: pointer; text-decoration: underline; margin-left: 10px; }
+        .user-bar { text-align: right; margin-bottom: 20px; color: var(--muted); }
+        .logout { color: #ff5252; cursor: pointer; margin-left: 10px; text-decoration: underline; }
 
-        .button-group { display: flex; gap: 10px; margin-top: 10px; }
-        button { flex: 1; padding: 15px; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; transition: 0.2s; }
-        .btn-split { background: #00e676; color: #000; }
-        .btn-split:hover { background: #00c853; }
-        .btn-shuffle { background: #2196f3; color: #fff; }
-        .btn-shuffle:hover { background: #1976d2; }
-        .btn-ai { width: 100%; margin-top: 10px; background: #9c27b0; color: white; border: 1px solid #ba68c8; padding: 15px; border-radius: 8px; font-weight: bold; cursor: pointer; }
-        .btn-ai:hover { background: #7b1fa2; }
-        .btn-load { background: #ff9800; color: #000; margin-bottom: 15px; }
+        /* Daily Matches */
+        .btn-load-group { display: flex; gap: 10px; margin-bottom: 15px; }
+        .btn-load { flex: 1; padding: 12px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; background: #ff9800; color: #000; }
         .btn-load:hover { background: #f57c00; }
-        button:disabled { background: #555; cursor: not-allowed; border-color: #555; }
         
-        #loading { display: none; text-align: center; margin-top: 20px; color: #00e676; font-weight: bold; }
-        #results { margin-top: 30px; }
-        .code-card { background: #2a2a2a; border-left: 4px solid #00e676; padding: 15px; border-radius: 6px; margin-bottom: 15px; }
-        .code-card h3 { margin: 0 0 10px 0; color: #fff; font-size: 18px; }
-        .code-card a { color: #00e676; text-decoration: none; word-break: break-all; font-size: 14px; }
-        .code-card a:hover { text-decoration: underline; }
-        .error { color: #ff5252; background: rgba(255, 82, 82, 0.1); padding: 15px; border-radius: 6px; text-align: center; border-left: 4px solid #ff5252; }
-        .reasoning-box { background: #1a1a1a; border: 1px solid #9c27b0; padding: 15px; border-radius: 6px; margin-bottom: 15px; }
-        .reasoning-box h3 { color: #9c27b0; margin-top: 0; }
-        .reasoning-box p { font-size: 14px; color: #ccc; margin: 5px 0; }
-        .reasoning-box strong { color: #fff; }
-
-        /* Spreadsheet Table */
-        .table-container { max-height: 300px; overflow-y: auto; background: #1a1a1a; border-radius: 8px; margin-bottom: 20px; }
+        .table-wrapper { max-height: 400px; overflow-y: auto; background: #1a1a1a; border-radius: 8px; margin-bottom: 15px; }
         table { width: 100%; border-collapse: collapse; }
-        th, td { padding: 10px; text-align: left; border-bottom: 1px solid #333; font-size: 13px; }
-        th { background: #252525; position: sticky; top: 0; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #333; font-size: 14px; }
+        th { background: #252525; position: sticky; top: 0; z-index: 1; }
         tr:hover { background: #2a2a2a; }
-        .checkbox-col { width: 40px; text-align: center; }
-        
-        .info-section { margin-top: 30px; font-size: 13px; color: #aaa; border-top: 1px solid #333; padding-top: 15px; }
-        .disclaimer { margin-top: 20px; font-size: 12px; color: #ff5252; background: rgba(255, 82, 82, 0.05); padding: 10px; border-radius: 6px; border: 1px dashed #ff5252; line-height: 1.4; }
-        #premiumBox { margin-top: 30px; border: 2px solid #9c27b0; padding: 20px; border-radius: 8px; background: #1a1a1a; }
-        #premiumBox h3 { color: #9c27b0; margin-top: 0; }
-        .btn-subscribe { padding: 12px; background: #9c27b0; color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; }
-        .btn-subscribe:hover { background: #7b1fa2; }
+        .form-badge { display: inline-block; padding: 4px 8px; border-radius: 4px; font-weight: bold; font-size: 12px; }
+        .form-W { background: #00e676; color: #000; }
+        .form-D { background: #ffc107; color: #000; }
+        .form-L { background: #ff5252; color: #fff; }
+
+        /* AI Prompt */
+        textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #333; background: #2a2a2a; color: white; font-family: inherit; margin-bottom: 10px; }
+        .btn-ai { width: 100%; padding: 15px; background: #9c27b0; color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 16px; }
+        .btn-ai:hover { background: #7b1fa2; }
+
+        /* Manual Split */
+        .manual-section { border-top: 1px solid #333; padding-top: 20px; margin-top: 20px; }
+        .btn-group { display: flex; gap: 10px; }
+        .btn-split, .btn-shuffle { flex: 1; padding: 12px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; }
+        .btn-split { background: var(--accent); color: #000; }
+        .btn-shuffle { background: #2196f3; color: #fff; }
+
+        /* Results */
+        #loading { display: none; text-align: center; color: var(--accent); font-weight: bold; margin: 20px 0; }
+        .result-card { background: #2a2a2a; border-left: 4px solid var(--accent); padding: 15px; border-radius: 6px; margin-bottom: 15px; }
+        .result-card h4 { margin: 0 0 10px 0; color: #fff; }
+        .result-card a { color: var(--accent); font-weight: bold; text-decoration: none; font-size: 16px; }
+        .error { color: #ff5252; background: rgba(255,82,82,0.1); padding: 15px; border-radius: 6px; border-left: 4px solid #ff5252; margin-top: 10px; }
     </style>
 </head>
 <body>
 
 <div class="container">
-    <h1>SportyBet AI Agent</h1>
-    <p class="subtitle">Let the AI fetch games, analyze odds, and build the safest codes for you.</p>
-
-    <div id="authSection">
-        <h3 id="authTitle">Login to Continue</h3>
-        <input type="email" id="authEmail" placeholder="Email" style="margin-bottom: 10px;">
-        <input type="password" id="authPassword" placeholder="Password" style="margin-bottom: 10px;">
-        <button class="btn-auth" onclick="handleAuth()" id="authBtn">Login</button>
-        <p class="toggle-text" onclick="toggleAuthMode()">
-            <span id="authToggleText">Need an account? Register</span>
-        </p>
+    <div class="header">
+        <h1>⚽ AI Sports Betting Assistant</h1>
+        <p style="color: var(--muted);">Let the AI fetch matches, analyze form, and build the safest codes for you.</p>
     </div>
 
+    <!-- Auth Section -->
+    <div id="authSection" class="card">
+        <h2 id="authTitle" style="text-align: center; color: var(--accent);">Login</h2>
+        <input type="email" id="authEmail" placeholder="Email">
+        <input type="password" id="authPassword" placeholder="Password">
+        <button onclick="handleAuth()" id="authBtn">Login</button>
+        <p class="toggle-link" onclick="toggleAuthMode()"><span id="authToggleText">Need an account? Register</span></p>
+    </div>
+
+    <!-- Main App -->
     <div id="appSection">
-        <div class="user-info">
+        <div class="user-bar">
             Logged in as: <strong id="displayEmail"></strong>
-            <span class="logout-btn" onclick="logout()">Logout</span>
+            <span class="logout" onclick="logout()">Logout</span>
         </div>
 
-        <!-- AI Daily Assistant Section -->
-        <div style="margin-bottom: 25px; border: 2px solid #9c27b0; padding: 20px; border-radius: 8px; background: #1a1a1a;">
-            <label style="color: #9c27b0; font-size: 18px; margin-bottom: 15px; display: block;">🤖 AI Daily Match Builder</label>
-            
-            <div class="button-group" style="margin-bottom: 15px;">
-                <button class="btn-load" onclick="loadMatches('football')">Load Today's Football</button>
-                <button class="btn-load" onclick="loadMatches('basketball')">Load Today's Basketball</button>
+        <!-- Daily Matches Card -->
+        <div class="card">
+            <h2>📅 Daily Match Spreadsheet</h2>
+            <div class="btn-load-group">
+                <button class="btn-load" onclick="loadMatches('Soccer')">Load Today's Football</button>
+                <button class="btn-load" onclick="loadMatches('Basketball')">Load Today's Basketball</button>
             </div>
 
-            <!-- Spreadsheet -->
-            <div id="matchesTableContainer" class="table-container" style="display: none;">
+            <div id="matchesTableContainer" class="table-wrapper" style="display: none;">
                 <table id="matchesTable">
                     <thead>
                         <tr>
-                            <th class="checkbox-col"><input type="checkbox" id="selectAll" onclick="toggleAll(this)"></th>
+                            <th><input type="checkbox" id="selectAll" onclick="toggleAll(this)" checked></th>
                             <th>Time</th>
                             <th>Match</th>
-                            <th>League</th>
-                            <th>Odds</th>
+                            <th>Home Form</th>
+                            <th>Away Form</th>
                         </tr>
                     </thead>
                     <tbody></tbody>
                 </table>
             </div>
 
-            <textarea id="aiPrompt" rows="3" placeholder="Tell the AI what to do with the selected games. E.g., 'Pick the 5 safest games for a First Half Over 80.5' or 'Build a 10-game accumulator from these'." style="margin-bottom: 10px;"></textarea>
-            <button id="aiBtn" class="btn-ai" onclick="runAIAnalysis()">🧠 ANALYZE SELECTED & BUILD CODE</button>
+            <textarea id="aiPrompt" rows="3" placeholder="Tell the AI what to do. E.g., 'Pick the 5 safest games for a First Half Over 80.5' or 'Build a 10-game accumulator from these'."></textarea>
+            <button class="btn-ai" onclick="runAIAnalysis()">🧠 ANALYZE SELECTED & BUILD CODE</button>
         </div>
 
-        <!-- Manual Fallback -->
-        <div style="border-top: 1px solid #333; padding-top: 20px;">
-            <label>Manual Split/Shuffle (Using SportyBet Code)</label>
-            <input type="text" id="bookingCode" placeholder="e.g. V4WNW6" style="text-transform: uppercase; margin-bottom: 10px;" autocomplete="off">
-            <div class="button-group">
-                <button id="splitBtn" class="btn-split" onclick="processCode('split')">STRICT SPLIT</button>
-                <button id="shuffleBtn" class="btn-shuffle" onclick="processCode('shuffle')">SHUFFLE</button>
+        <!-- Manual Split Card -->
+        <div class="card manual-section">
+            <h2>🔧 Manual Split/Shuffle</h2>
+            <p style="color: var(--muted);">Use this if you already have a SportyBet code.</p>
+            <input type="text" id="bookingCode" placeholder="e.g. V4WNW6" style="text-transform: uppercase; width: 100%; padding: 12px; margin-bottom: 10px; border-radius: 8px; border: 1px solid #333; background: #2a2a2a; color: white;">
+            <div class="btn-group">
+                <button class="btn-split" onclick="processCode('split')">STRICT SPLIT</button>
+                <button class="btn-shuffle" onclick="processCode('shuffle')">SHUFFLE</button>
             </div>
         </div>
 
         <div id="loading">⏳ Processing...</div>
         <div id="results"></div>
-        
-        <div id="premiumBox">
-            <h3>⭐ Upgrade to Premium</h3>
-            <p style="font-size: 14px; color: #ccc;">Get unlimited splits and full AI access for just ₦200/week.</p>
-            <button class="btn-subscribe" onclick="subscribe()">Subscribe Now (₦200/week)</button>
-        </div>
-    </div>
-
-    <div class="info-section">
-        <div class="disclaimer">
-            <strong>⚠️ BET RESPONSIBLY:</strong> This tool does not guarantee winning. AI analysis uses mathematical implied probability based on odds. Please bet wisely. 18+ only.
-        </div>
     </div>
 </div>
 
@@ -150,7 +131,7 @@
 
     function toggleAuthMode() {
         isLoginMode = !isLoginMode;
-        document.getElementById('authTitle').innerText = isLoginMode ? "Login to Continue" : "Create an Account";
+        document.getElementById('authTitle').innerText = isLoginMode ? "Login" : "Register";
         document.getElementById('authBtn').innerText = isLoginMode ? "Login" : "Register";
         document.getElementById('authToggleText').innerText = isLoginMode ? "Need an account? Register" : "Already have an account? Login";
     }
@@ -213,19 +194,29 @@
             });
             const data = await res.json();
             
-            if (data.error) return alert(data.error);
+            if (data.error) {
+                alert(data.error);
+                return;
+            }
             
             loadedMatches = data.matches;
             tbody.innerHTML = '';
             
             loadedMatches.forEach((m, index) => {
                 const tr = document.createElement('tr');
+                
+                // Format form strings into colored badges
+                const formatForm = (form) => {
+                    if (!form || form === 'N/A') return '<span class="form-badge">N/A</span>';
+                    return form.split(' - ').map(res => `<span class="form-badge form-${res}">${res}</span>`).join(' ');
+                };
+
                 tr.innerHTML = `
-                    <td class="checkbox-col"><input type="checkbox" class="match-cb" data-index="${index}" checked></td>
-                    <td>${m.startTime}</td>
-                    <td><strong>${m.match}</strong></td>
-                    <td style="color:#aaa;">${m.league}</td>
-                    <td style="color:#00e676; font-weight:bold;">${m.odds}</td>
+                    <td><input type="checkbox" class="match-cb" data-index="${index}" checked></td>
+                    <td>${m.time || 'TBD'}</td>
+                    <td><strong>${m.match}</strong><br><small style="color:#aaa;">${m.league}</small></td>
+                    <td>${formatForm(m.homeForm)}</td>
+                    <td>${formatForm(m.awayForm)}</td>
                 `;
                 tbody.appendChild(tr);
             });
@@ -250,7 +241,6 @@
         
         if (!prompt) return alert("Please tell the AI what you want it to do.");
         
-        // Get selected matches
         const selectedCheckboxes = document.querySelectorAll('.match-cb:checked');
         const selectedMatches = Array.from(selectedCheckboxes).map(cb => loadedMatches[cb.dataset.index]);
         
@@ -272,19 +262,20 @@
                 return; 
             }
             
-            let html = '<h3 style="color: #9c27b0; margin-top: 0;">🧠 AI Reasoning</h3>';
+            let html = '<h3 style="color: #9c27b0;">🧠 AI Reasoning</h3>';
             data.reasoning.forEach(r => {
-                html += `<div class="reasoning-box">
-                            <strong>${r.match}</strong>
-                            <p>${r.explanation}</p>
+                html += `<div class="result-card">
+                            <h4>${r.match}</h4>
+                            <p style="color: #ccc; font-size: 14px; margin: 5px 0;">${r.explanation}</p>
                         </div>`;
             });
 
-            html += `<h3 style="color: #00e676; margin-top: 20px;">🎯 Generated Code</h3>`;
-            html += `<div class="code-card" style="border-left-color: #9c27b0;">
-                        <p style="margin: 5px 0 10px 0; font-size: 14px; color: #aaa;">Total Odds: <strong>${data.odds}</strong></p>
-                        <a href="${data.url}" target="_blank" style="color: #9c27b0; font-weight: bold; font-size: 18px;">Code: ${data.code}</a>
-                    </div>`;
+            // Note: Since we are using external data, we can't generate a direct SportyBet code yet.
+            // We display the AI's selected matches instead.
+            html += `<h3 style="color: #00e676;">🎯 AI Selected Matches</h3>`;
+            data.selectedMatches.forEach(m => {
+                html += `<div class="result-card"><p>${m.matchId}</p></div>`;
+            });
                     
             resultsDiv.innerHTML = html;
         } catch (err) { 
@@ -314,7 +305,7 @@
             if (response.ok && data.codes) {
                 let html = '';
                 data.codes.forEach((group, index) => {
-                    html += `<div class="code-card"><h3>Group ${index + 1} (${group.matchCount} matches)</h3><p style="margin: 5px 0 10px 0; font-size: 14px; color: #aaa;">Total Odds: <strong>${group.odds || 'N/A'}</strong></p><a href="${group.url}" target="_blank">Code: ${group.newCode}</a></div>`;
+                    html += `<div class="result-card"><h4>Group ${index + 1} (${group.matchCount} matches)</h4><p style="color: #aaa; font-size: 14px;">Total Odds: <strong>${group.odds || 'N/A'}</strong></p><a href="${group.url}" target="_blank">Code: ${group.newCode}</a></div>`;
                 });
                 resultsDiv.innerHTML = html;
             } else { 
@@ -325,22 +316,10 @@
         }
     }
 
-    async function subscribe() {
-        const token = localStorage.getItem('token');
-        if (!token) return alert("Please login first.");
-        try {
-            const response = await fetch('/api/subscribe', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` } });
-            const data = await response.json();
-            if (data.url) { window.location.href = data.url; }
-            else { alert("Error: " + (data.error || "Could not initialize payment.")); }
-        } catch (error) { alert("Network error. Please try again."); }
-    }
-
     window.addEventListener('DOMContentLoaded', () => {
         checkLogin();
         const urlParams = new URLSearchParams(window.location.search);
         if (urlParams.get('premium') === 'success') { alert(`🎉 Payment Successful! Welcome to Premium.`); window.history.replaceState({}, document.title, "/"); }
-        if (urlParams.get('error')) { alert(`❌ Error: ${urlParams.get('error')}`); window.history.replaceState({}, document.title, "/"); }
     });
 </script>
 

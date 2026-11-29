@@ -100,7 +100,7 @@
         <!-- Daily Matches Card -->
         <div class="card">
             <h2>📅 Daily Match Spreadsheet</h2>
-            <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Load games to see their recent form (Last 5 matches). AI uses this to pick winners.</p>
+            <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Load games to see their recent form. Our AI uses critical thinking to analyze momentum and team history.</p>
             
             <div class="btn-load-group">
                 <button class="btn-load" onclick="loadMatches('Soccer')">Load Today's Football</button>
@@ -148,7 +148,7 @@
         </div>
 
         <div class="disclaimer">
-            <strong>⚠️ BET RESPONSIBLY:</strong> This tool does not guarantee winning. AI analysis uses mathematical implied probability based on odds and recent form. Please bet wisely. 18+ only.
+            <strong>⚠️ BET RESPONSIBLY:</strong> This tool does not guarantee winning. AI analysis uses mathematical implied probability based on recent form. Please bet wisely. 18+ only.
         </div>
     </div>
 </div>
@@ -227,17 +227,10 @@
                 headers: { 'Authorization': `Bearer ${token}` }
             });
             
-            // Safe JSON parsing in case TheSportsDB is down
             let data;
-            try {
-                data = await res.json();
-            } catch(e) {
-                return alert("Failed to read data. TheSportsDB might be temporarily down or the API key is invalid.");
-            }
+            try { data = await res.json(); } catch(e) { return alert("Failed to read data. TheSportsDB might be temporarily down."); }
             
-            if (data.error) {
-                return alert(data.error);
-            }
+            if (data.error) return alert(data.error);
             
             loadedMatches = data.matches;
             tbody.innerHTML = '';
@@ -245,7 +238,6 @@
             loadedMatches.forEach((m, index) => {
                 const tr = document.createElement('tr');
                 
-                // Format form strings into colored badges
                 const formatForm = (form) => {
                     if (!form || form === 'N/A') return '<span class="form-badge" style="background:#555;">N/A</span>';
                     return form.split(' - ').map(res => `<span class="form-badge form-${res}">${res}</span>`).join('');
@@ -289,7 +281,7 @@
         
         if (selectedMatches.length < 2) return alert("Please select at least 2 matches for the AI to analyze.");
 
-        resultsDiv.innerHTML = '<p style="color: #9c27b0; font-weight: bold; text-align: center;">🔮 AI is analyzing the selected games...</p>';
+        resultsDiv.innerHTML = '<p style="color: #9c27b0; font-weight: bold; text-align: center;">🧠 AI is analyzing form, momentum, and team history...</p>';
         loading.style.display = 'block';
         
         try {
@@ -315,10 +307,7 @@
 
             html += `<h3 style="color: #00e676; margin-top: 20px;">🎯 AI Selected Matches</h3>`;
             data.selectedMatches.forEach(m => {
-                // Find the match details from our loaded array
-                const matchDetails = loadedMatches.find(lm => lm.id === m.matchId);
-                const matchName = matchDetails ? matchDetails.match : m.matchId;
-                html += `<div class="result-card" style="border-left-color: #9c27b0;"><p><strong>${matchName}</strong></p></div>`;
+                html += `<div class="result-card" style="border-left-color: #9c27b0;"><p><strong>${m.match}</strong></p></div>`;
             });
                     
             resultsDiv.innerHTML = html;

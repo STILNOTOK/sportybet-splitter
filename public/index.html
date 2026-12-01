@@ -13,27 +13,22 @@
         .header { text-align: center; margin-bottom: 30px; }
         .header h1 { color: var(--accent); }
         
-        /* Auth Section */
         #authSection input, #authSection button { width: 100%; padding: 12px; margin-bottom: 10px; border-radius: 8px; border: 1px solid #333; background: #2a2a2a; color: white; font-family: inherit; font-size: 16px; box-sizing: border-box; }
         #authSection button { background: var(--accent); color: #000; font-weight: bold; cursor: pointer; border: none; margin-top: 10px; }
         .toggle-link { text-align: center; color: var(--muted); cursor: pointer; text-decoration: underline; margin-top: 15px; font-size: 14px; }
 
-        /* Main App */
         #appSection { display: none; }
         .user-bar { text-align: right; margin-bottom: 20px; color: var(--muted); font-size: 14px; }
         .logout { color: #ff5252; cursor: pointer; margin-left: 10px; text-decoration: underline; }
 
-        /* Inputs */
         .form-group { margin-bottom: 20px; }
         .form-group label { display: block; margin-bottom: 8px; font-weight: bold; color: #ddd; font-size: 15px; }
         input, textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #333; background: #2a2a2a; color: white; font-family: inherit; font-size: 16px; box-sizing: border-box; resize: vertical;}
         input:focus, textarea:focus { outline: none; border-color: var(--accent); }
 
-        /* AI Prompt */
         .btn-ai { width: 100%; padding: 15px; background: var(--purple); color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 16px; transition: 0.2s;}
         .btn-ai:hover { background: #7b1fa2; }
 
-        /* Manual Split */
         .manual-section { border-top: 1px solid #333; padding-top: 20px; margin-top: 20px; }
         .btn-group { display: flex; gap: 10px; }
         .btn-split, .btn-shuffle { flex: 1; padding: 12px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 15px; transition: 0.2s;}
@@ -42,7 +37,6 @@
         .btn-shuffle { background: #2196f3; color: #fff; }
         .btn-shuffle:hover { background: #1976d2; }
 
-        /* Results */
         #loading { display: none; text-align: center; color: var(--accent); font-weight: bold; margin: 20px 0; }
         .result-card { background: #2a2a2a; border-left: 4px solid var(--accent); padding: 15px; border-radius: 6px; margin-bottom: 15px; }
         .result-card h4 { margin: 0 0 10px 0; color: #fff; }
@@ -52,13 +46,11 @@
         .reasoning-box h4 { color: var(--purple); margin: 0 0 5px 0; }
         .error { color: #ff5252; background: rgba(255,82,82,0.1); padding: 15px; border-radius: 6px; border-left: 4px solid #ff5252; margin-top: 10px; }
 
-        /* Premium Box */
         #premiumBox { margin-top: 30px; border: 2px solid var(--purple); padding: 20px; border-radius: 8px; background: #1a1a1a; text-align: center; }
         #premiumBox h3 { color: var(--purple); margin-top: 0; }
         .btn-subscribe { padding: 12px; background: var(--purple); color: white; border: none; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; font-size: 16px; margin-top: 10px; transition: 0.2s;}
         .btn-subscribe:hover { background: #7b1fa2; }
         
-        /* Reverted Disclaimer */
         .disclaimer { margin-top: 20px; font-size: 12px; color: #ff5252; background: rgba(255, 82, 82, 0.05); padding: 10px; border-radius: 6px; border: 1px dashed #ff5252; line-height: 1.4; text-align: center; }
     </style>
 </head>
@@ -70,7 +62,6 @@
         <p style="color: var(--muted);">Drop suspended matches and generate multiple codes instantly.</p>
     </div>
 
-    <!-- Auth Section -->
     <div id="authSection" class="card">
         <h2 id="authTitle" style="text-align: center; color: var(--accent);">Login</h2>
         <input type="email" id="authEmail" placeholder="Email">
@@ -79,17 +70,15 @@
         <p class="toggle-link" onclick="toggleAuthMode()"><span id="authToggleText">Need an account? Register</span></p>
     </div>
 
-    <!-- Main App -->
     <div id="appSection">
         <div class="user-bar">
             Logged in as: <strong id="displayEmail"></strong>
             <span class="logout" onclick="logout()">Logout</span>
         </div>
 
-        <!-- AI Assistant Card -->
         <div class="card">
             <h2>🧠 AI Betting Assistant</h2>
-            <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Paste a SportyBet code and tell the AI exactly what you want. It will analyze the odds and build the perfect code.</p>
+            <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Paste a SportyBet code and tell the AI what you want. It will analyze the markets to build the perfect code.</p>
             
             <div class="form-group">
                 <label>Original SportyBet Code</label>
@@ -98,13 +87,12 @@
 
             <div class="form-group">
                 <label>What do you want the AI to do?</label>
-                <textarea id="aiPrompt" rows="3" placeholder="E.g., 'Give me the 5 safest games', 'Build a 10-game accumulator', or 'Select 3 matches with the lowest odds'."></textarea>
+                <textarea id="aiPrompt" rows="3" placeholder="E.g., 'Give me the 5 safest games', 'Build a 10-game accumulator', 'Pick games starting early', or 'Find Over 2.5 goals'."></textarea>
             </div>
 
             <button class="btn-ai" onclick="runAIAnalysis()">🤖 ASK AI TO BUILD CODE</button>
         </div>
 
-        <!-- Manual Split Card -->
         <div class="card manual-section">
             <h2>🔧 Manual Split/Shuffle</h2>
             <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Use this if you just want to split your code into random groups.</p>
@@ -118,14 +106,12 @@
         <div id="loading">⏳ Processing... Please wait...</div>
         <div id="results"></div>
         
-        <!-- Premium Subscription -->
         <div id="premiumBox">
             <h3>⭐ Upgrade to Premium</h3>
             <p style="font-size: 14px; color: #ccc;">Get unlimited splits and full AI access for just ₦200/week.</p>
             <button class="btn-subscribe" onclick="subscribe()">Subscribe Now (₦200/week)</button>
         </div>
 
-        <!-- Reverted Disclaimer -->
         <div class="disclaimer">
             <strong>⚠️ BET RESPONSIBLY:</strong> This tool does not guarantee winning. Odds and match availability are based on SportyBet's live API and are subject to change. Please bet wisely and only with money you can afford to lose. 18+ only.
         </div>
@@ -135,9 +121,6 @@
 <script>
     let isLoginMode = true;
 
-    // ==========================================
-    // AUTHENTICATION LOGIC
-    // ==========================================
     function toggleAuthMode() {
         isLoginMode = !isLoginMode;
         document.getElementById('authTitle').innerText = isLoginMode ? "Login" : "Register";
@@ -188,9 +171,6 @@
         checkLogin();
     }
 
-    // ==========================================
-    // CUSTOM AI ANALYSIS
-    // ==========================================
     async function runAIAnalysis() {
         const code = document.getElementById('aiCode').value.trim();
         const prompt = document.getElementById('aiPrompt').value.trim();
@@ -201,7 +181,7 @@
         if (!code) return alert("Please enter a SportyBet code first.");
         if (!prompt) return alert("Please tell the AI what you want it to do.");
 
-        resultsDiv.innerHTML = '<p style="color: #9c27b0; font-weight: bold; text-align: center;">🧠 AI is analyzing the odds and building your code...</p>';
+        resultsDiv.innerHTML = '<p style="color: #9c27b0; font-weight: bold; text-align: center;">🧠 Custom AI is analyzing the markets and building your code...</p>';
         loading.style.display = 'block';
         
         try {
@@ -239,9 +219,6 @@
         }
     }
 
-    // ==========================================
-    // MANUAL SPLIT/SHUFFLE
-    // ==========================================
     async function processCode(action) {
         const code = document.getElementById('bookingCode').value.trim();
         const token = localStorage.getItem('token');
@@ -273,9 +250,6 @@
         }
     }
 
-    // ==========================================
-    // PAYSTACK
-    // ==========================================
     async function subscribe() {
         const token = localStorage.getItem('token');
         if (!token) return alert("Please login first.");
@@ -296,9 +270,6 @@
         }
     }
 
-    // ==========================================
-    // INITIALIZATION
-    // ==========================================
     window.addEventListener('DOMContentLoaded', () => {
         checkLogin();
         const urlParams = new URLSearchParams(window.location.search);

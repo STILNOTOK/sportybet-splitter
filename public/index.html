@@ -78,16 +78,11 @@
 
         <div class="card">
             <h2>🧠 AI Betting Assistant</h2>
-            <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Paste a SportyBet code and tell the AI what you want. It will analyze the markets to build the perfect code.</p>
+            <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Tell the AI what to bet on. It will fetch today's live matches, analyze team form, filter the exact markets you asked for, and build the code.</p>
             
             <div class="form-group">
-                <label>Original SportyBet Code</label>
-                <input type="text" id="aiCode" placeholder="e.g. V4WNW6" style="text-transform: uppercase;" autocomplete="off">
-            </div>
-
-            <div class="form-group">
                 <label>What do you want the AI to do?</label>
-                <textarea id="aiPrompt" rows="3" placeholder="E.g., 'Give me the 5 safest games', 'Build a 10-game accumulator', 'Pick games starting early', or 'Find Over 2.5 goals'."></textarea>
+                <textarea id="aiPrompt" rows="3" placeholder="E.g., 'Help me with safe basketball half time over', 'Build a 10-game football accumulator', or 'Find games starting early'."></textarea>
             </div>
 
             <button class="btn-ai" onclick="runAIAnalysis()">🤖 ASK AI TO BUILD CODE</button>
@@ -95,7 +90,7 @@
 
         <div class="card manual-section">
             <h2>🔧 Manual Split/Shuffle</h2>
-            <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Use this if you just want to split your code into random groups.</p>
+            <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Use this if you already have a SportyBet booking code.</p>
             <input type="text" id="bookingCode" placeholder="e.g. V4WNW6" style="text-transform: uppercase;" autocomplete="off">
             <div class="btn-group">
                 <button class="btn-split" onclick="processCode('split')">STRICT SPLIT</button>
@@ -172,23 +167,21 @@
     }
 
     async function runAIAnalysis() {
-        const code = document.getElementById('aiCode').value.trim();
         const prompt = document.getElementById('aiPrompt').value.trim();
         const token = localStorage.getItem('token');
         const resultsDiv = document.getElementById('results');
         const loading = document.getElementById('loading');
         
-        if (!code) return alert("Please enter a SportyBet code first.");
         if (!prompt) return alert("Please tell the AI what you want it to do.");
 
-        resultsDiv.innerHTML = '<p style="color: #9c27b0; font-weight: bold; text-align: center;">🧠 Custom AI is analyzing the markets and building your code...</p>';
+        resultsDiv.innerHTML = '<p style="color: #9c27b0; font-weight: bold; text-align: center;">🧠 Autonomous AI is fetching matches and analyzing team form...</p>';
         loading.style.display = 'block';
         
         try {
-            const res = await fetch('/api/ai-bet', {
+            const res = await fetch('/api/ai-autonomous-bet', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                body: JSON.stringify({ originalCode: code, userPrompt: prompt })
+                body: JSON.stringify({ userPrompt: prompt })
             });
             const data = await res.json();
             

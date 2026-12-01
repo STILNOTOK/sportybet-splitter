@@ -16,14 +16,15 @@ const PLAN_CODE = process.env.PAYSTACK_PLAN_CODE || 'PLN_YOUR_WEEKLY_PLAN_CODE_H
 const BASE_URL = process.env.BASE_URL || 'http://localhost:9000';
 const MONGO_URI = process.env.MONGO_URI || 'mongodb+srv://<user>:<password>@cluster0.xxxxx.mongodb.net/sportybet';
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_key_123';
-const SPORTS_DB_KEY = '123'; // Free Sports DB API key
+const SPORTS_DB_KEY = '123'; 
 
 const HEADERS = {
-    'Accept': 'application/json',
+    'Accept': 'application/json, text/plain, */*',
+    'Accept-Language': 'en-US,en;q=0.9',
     'Content-Type': 'application/json',
     'Current-Country': 'NG',
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36',
-    'Referer': 'https://www.sportybet.com/ng/',
+    'Referer': 'https://www.sportybet.com/ng/sport/football',
     'Origin': 'https://www.sportybet.com'
 };
 
@@ -119,10 +120,32 @@ app.get('/verify-payment', async (req, res) => {
 // 5. CUSTOM AI ENGINE (Form + Odds Analysis)
 // ==========================================
 
-// Helper: Get Team Form from TheSportsDB
+// Safe Fetch for SportyBet Upcoming Events
+async function fetchUpcomingEvents(sportId) {
+    try {
+        const timestamp = Date.now();
+        // Added marketId=1 and productId=3 which are required by SportyBet's frontend
+        const url = `https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents?sportId=${sportId}&marketId=1&productId=3&pageSize=50&pageNum=1&order=0&_t=${timestamp}`;
+        
+        const res = await fetch(url, { headers: HEADERS });
+        const text = await res.text();
+
+        // SportyBet sometimes returns HTML if blocked, so we safely parse
+        try {
+            const json = JSON.parse(text);
+            if (json.data && json.data.events) return json.data.events;
+        } catch (e) {
+            console.log("SportyBet blocked the request or returned invalid JSON.");
+        }
+        return null;
+    } catch (e) {
+        return null;
+    }
+}
+
+// Safe Fetch for Team Form
 async function getTeamForm(teamName) {
     try {
-        // Search for the team to get their ID
         const searchUrl = `https://www.thesportsdb.com/api/v1/json/${SPORTS_DB_KEY}/searchteams.php?t=${encodeURIComponent(teamName)}`;
         const searchRes = await fetch(searchUrl);
         const searchData = await searchRes.json();
@@ -130,8 +153,6 @@ async function getTeamForm(teamName) {
         if (!searchData.teams || searchData.teams.length === 0) return { score: 0, formString: "N/A" };
         
         const teamId = searchData.teams[0].idTeam;
-        
-        // Get their last 5 matches
         const formUrl = `https://www.thesportsdb.com/api/v1/json/${SPORTS_DB_KEY}/eventslast.php?id=${teamId}`;
         const formRes = await fetch(formUrl);
         const formData = await formRes.json();
@@ -179,16 +200,13 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
         const isBasketball = prompt.includes('basketball');
         const sportId = isBasketball ? 'sr:sport:2' : 'sr:sport:1';
 
-        // 1. Fetch Live Upcoming Matches
-        const fetchUrl = `${BASE}/api/ng/factsCenter/pcUpcomingEvents?sportId=${sportId}&pageSize=30&pageNum=1&order=0`;
-        const eventsRes = await fetch(fetchUrl, { headers: HEADERS });
-        const eventsData = await eventsRes.json();
-
-        if (!eventsData || !eventsData.data || !eventsData.data.events) {
-            return res.status(400).json({ error: "Could not fetch live matches from SportyBet." });
+        // 1. Fetch Live Upcoming Matches safely
+        const rawEvents = await fetchUpcomingEvents(sportId);
+        
+        if (!rawEvents || rawEvents.length === 0) {
+            return res.status(400).json({ error: "Could not fetch live matches. SportyBet might be blocking the request. Please try again later." });
         }
 
-        let rawEvents = eventsData.data.events;
         let validSelections = [];
 
         // 2. Filter Markets & Fetch Form
@@ -209,21 +227,13 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
                     if (prompt.includes('under') && !outcomeName.includes('under')) continue;
                     if (prompt.includes('draw') && !outcomeName.includes('draw')) continue;
 
-                    // 3. CRITICAL THINKING: Get Form Data
-                    // We fetch form for both teams (Adds ~1 sec delay per match, but guarantees intelligence)
+                    // CRITICAL THINKING: Get Form Data
                     const homeForm = await getTeamForm(event.homeTeamName);
                     const awayForm = await getTeamForm(event.awayTeamName);
 
-                    // Calculate Confidence Score
-                    // High form difference = high confidence.
-                    // If user wants SAFE, we want form difference > 0
                     let formDifference = homeForm.score - awayForm.score;
-                    
-                    // Adjust for Home Advantage
-                    if (!isBasketball) formDifference += 2; 
+                    if (!isBasketball) formDifference += 2; // Home advantage
 
-                    // We only pick matches where the Home team has significantly better form (or vice versa)
-                    // If they are evenly matched, it's risky, so we skip unless odds are crazy.
                     let oddsValue = parseFloat(outcome.odds);
 
                     validSelections.push({
@@ -246,31 +256,30 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
         }
 
         if (validSelections.length < 2) {
-            return res.status(400).json({ error: `Not enough games found matching: "${userPrompt}". Try a different sport or market.` });
+            return res.status(400).json({ error: `Not enough active games found matching: "${userPrompt}".` });
         }
 
-        // 4. Sort by Form (Critical Thinking), NOT just Odds
-        // We prioritize the highest form difference (e.g., WWWW vs LLLL)
+        // 3. Sort by Form (Critical Thinking), NOT just Odds
         validSelections.sort((a, b) => b.formDiff - a.formDiff);
 
-        // 5. Pick the requested number of games
+        // 4. Pick the requested number of games
         let requestedGames = 5;
         const matchNum = prompt.match(/\d+/);
         if (matchNum) requestedGames = parseInt(matchNum[0]);
 
         const finalSelection = validSelections.slice(0, requestedGames);
 
-        // 6. Generate Code
+        // 5. Generate Code
         const generated = await tryBookGroup(finalSelection, finalSelection, true, new Set());
 
         if (!generated.success) {
             return res.status(400).json({ error: "SportyBet rejected the AI's combination. (Games might have kicked off)." });
         }
 
-        // 7. Generate Reasoning
+        // 6. Generate Reasoning
         const reasoning = finalSelection.map(m => ({
             match: m.match,
-            explanation: `Picked at odds ${m.odds}. Home Form Score: ${m.homeFormScore}, Away Form Score: ${m.awayFormScore}. The AI selected this because the team's recent form and momentum are significantly stronger than the opponent's.`
+            explanation: `Picked at odds ${m.odds}. Home Form Score: ${m.homeFormScore}, Away Form Score: ${m.awayFormScore}. The AI selected this because the team's recent form and momentum are significantly stronger.`
         }));
 
         res.json({ 

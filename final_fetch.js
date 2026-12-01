@@ -120,20 +120,27 @@ app.get('/verify-payment', async (req, res) => {
 // 5. CUSTOM AI ENGINE (Form + Odds Analysis)
 // ==========================================
 
-// Safe Fetch for SportyBet Upcoming Events
+// FIXED: Safe Fetch for SportyBet Upcoming Events
 async function fetchUpcomingEvents(sportId) {
     try {
         const timestamp = Date.now();
-        // Added marketId=1 and productId=3 which are required by SportyBet's frontend
+        // Added marketId=1 and productId=3
         const url = `https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents?sportId=${sportId}&marketId=1&productId=3&pageSize=50&pageNum=1&order=0&_t=${timestamp}`;
         
         const res = await fetch(url, { headers: HEADERS });
         const text = await res.text();
 
-        // SportyBet sometimes returns HTML if blocked, so we safely parse
         try {
             const json = JSON.parse(text);
-            if (json.data && json.data.events) return json.data.events;
+            // FIXED: Check for tournaments structure
+            if (json.data && json.data.tournaments && json.data.tournaments.length > 0) {
+                // Flatten all events from all tournaments
+                let allEvents = [];
+                json.data.tournaments.forEach(t => {
+                    if (t.events) allEvents = allEvents.concat(t.events);
+                });
+                if (allEvents.length > 0) return allEvents;
+            }
         } catch (e) {
             console.log("SportyBet blocked the request or returned invalid JSON.");
         }

@@ -26,14 +26,14 @@
         input, textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #333; background: #2a2a2a; color: white; font-family: inherit; font-size: 16px; box-sizing: border-box; resize: vertical;}
         input:focus, textarea:focus { outline: none; border-color: var(--accent); }
         
-        .row { display: flex; gap: 15px; }
-        .row .form-group { flex: 1; }
+        .row { display: flex; gap: 15px; margin-bottom: 15px;}
+        .row .form-group { flex: 1; margin-bottom: 0;}
 
         .btn-ai { width: 100%; padding: 15px; background: var(--purple); color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 16px; transition: 0.2s;}
         .btn-ai:hover { background: #7b1fa2; }
 
         .manual-section { border-top: 1px solid #333; padding-top: 20px; margin-top: 20px; }
-        .btn-group { display: flex; gap: 10px; }
+        .btn-group { display: flex; gap: 10px; margin-top: 15px;}
         .btn-split, .btn-shuffle { flex: 1; padding: 12px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 15px; transition: 0.2s;}
         .btn-split { background: var(--accent); color: #000; }
         .btn-split:hover { background: #00c853; }
@@ -96,10 +96,10 @@
             <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Use this if you already have a SportyBet booking code.</p>
             
             <div class="form-group">
+                <label>Original Booking Code</label>
                 <input type="text" id="bookingCode" placeholder="e.g. V4WNW6" style="text-transform: uppercase;" autocomplete="off">
             </div>
 
-            <!-- Added inputs back for manual split/shuffle -->
             <div class="row">
                 <div class="form-group">
                     <label>Matches per Code</label>
@@ -185,7 +185,6 @@
         checkLogin();
     }
 
-    // Handle Session Expiry Cleanly
     function handleSessionExpiry() {
         alert("Your session expired. Please log in again.");
         logout();

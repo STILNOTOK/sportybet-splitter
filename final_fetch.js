@@ -2,6 +2,8 @@ const express = require('express');
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const axios = require('axios');
+const { GoogleGenerativeAI } = require("@google/generative-ai");
 const app = express();
 
 app.use(express.json());
@@ -16,7 +18,9 @@ const PLAN_CODE = process.env.PAYSTACK_PLAN_CODE || 'PLN_YOUR_WEEKLY_PLAN_CODE_H
 const BASE_URL = process.env.BASE_URL || 'http://localhost:9000';
 const MONGO_URI = process.env.MONGO_URI || 'mongodb+srv://<user>:<password>@cluster0.xxxxx.mongodb.net/sportybet';
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_key_123';
-const SPORTS_DB_KEY = '123'; 
+
+// Initialize Gemini (Free AI)
+const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 
 const HEADERS = {
     'Accept': 'application/json, text/plain, */*',
@@ -117,57 +121,28 @@ app.get('/verify-payment', async (req, res) => {
 });
 
 // ==========================================
-// 5. CUSTOM AI ENGINE
+// 5. AI ENGINE (Using Axios + Gemini)
 // ==========================================
 async function fetchUpcomingEvents(sportId) {
     try {
         const timestamp = Date.now();
-        const url = `https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents?sportId=${sportId}&productId=3&pageSize=50&pageNum=1&order=0&_t=${timestamp}`;
-        const res = await fetch(url, { headers: HEADERS });
-        const text = await res.text();
-        try {
-            const json = JSON.parse(text);
-            if (json.data && json.data.tournaments) {
-                let allEvents = [];
-                json.data.tournaments.forEach(t => { if (t.events) allEvents = allEvents.concat(t.events); });
-                if (allEvents.length > 0) return allEvents;
-            }
-        } catch (e) {}
+        const url = `https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents?sportId=${sportId}&marketId=1&productId=3&pageSize=50&pageNum=1&order=0&_t=${timestamp}`;
+        
+        // Use Axios for better Cloudflare bypass
+        const response = await axios.get(url, { headers: HEADERS });
+        
+        if (response.data && response.data.data && response.data.data.tournaments) {
+            let allEvents = [];
+            response.data.data.tournaments.forEach(t => {
+                if (t.events) allEvents = allEvents.concat(t.events);
+            });
+            return allEvents;
+        }
         return null;
-    } catch (e) { return null; }
-}
-
-async function getTeamForm(teamName) {
-    try {
-        const searchUrl = `https://www.thesportsdb.com/api/v1/json/${SPORTS_DB_KEY}/searchteams.php?t=${encodeURIComponent(teamName)}`;
-        const searchRes = await fetch(searchUrl);
-        const searchData = await searchRes.json();
-        if (!searchData.teams || searchData.teams.length === 0) return { score: 0, formString: "N/A" };
-        const teamId = searchData.teams[0].idTeam;
-        const formUrl = `https://www.thesportsdb.com/api/v1/json/${SPORTS_DB_KEY}/eventslast.php?id=${teamId}`;
-        const formRes = await fetch(formUrl);
-        const formData = await formRes.json();
-        if (!formData.results) return { score: 0, formString: "N/A" };
-        let score = 0;
-        let formString = [];
-        formData.results.forEach(match => {
-            const isHome = match.strHomeTeam === teamName;
-            const homeScore = parseInt(match.intHomeScore);
-            const awayScore = parseInt(match.intAwayScore);
-            if (isNaN(homeScore) || isNaN(awayScore)) return;
-            let result = 'D';
-            if (isHome) {
-                if (homeScore > awayScore) { result = 'W'; score += 3; }
-                else if (homeScore < awayScore) { result = 'L'; }
-            } else {
-                if (awayScore > homeScore) { result = 'W'; score += 3; }
-                else if (awayScore < homeScore) { result = 'L'; }
-            }
-            if (result === 'D') score += 1;
-            formString.push(result);
-        });
-        return { score, formString: formString.join('-') };
-    } catch (e) { return { score: 0, formString: "N/A" }; }
+    } catch (e) {
+        console.log("SportyBet fetch error:", e.message);
+        return null;
+    }
 }
 
 app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
@@ -175,90 +150,99 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
         const { userPrompt } = req.body;
         const user = await User.findOne({ email: req.user.email });
         if (!user || !user.isPremium) return res.status(403).json({ error: "Premium required." });
-        
+        if (!userPrompt) return res.status(400).json({ error: "Please tell the AI what to do." });
+
         const prompt = userPrompt.toLowerCase();
         const isBasketball = prompt.includes('basketball');
         const sportId = isBasketball ? 'sr:sport:2' : 'sr:sport:1';
 
+        // 1. Fetch Live Matches
         const rawEvents = await fetchUpcomingEvents(sportId);
-        if (!rawEvents) return res.status(400).json({ error: "Could not fetch matches. SportyBet might be blocking." });
+        if (!rawEvents || rawEvents.length === 0) {
+            return res.status(400).json({ error: "Could not fetch matches. SportyBet might be blocking the request. Try again later." });
+        }
 
-        let validSelections = [];
+        // 2. Format Matches for the AI
+        let availableMarkets = [];
         for (const event of rawEvents) {
             if (!event.markets) continue;
-            let bestOutcome = null, bestMarket = null;
-            const wantsHalf = prompt.includes('half') || prompt.includes('ht');
-            const wantsOver = prompt.includes('over');
-            
             for (const market of event.markets) {
-                const mName = (market.desc || market.name || "").toLowerCase();
-                const isHalfMarket = mName.includes('half') || mName.includes('1st');
-                if (wantsHalf && !isHalfMarket) continue;
-                
                 for (const outcome of market.outcomes) {
-                    const oName = (outcome.desc || "").toLowerCase();
-                    if (wantsOver && oName.includes('over')) { bestOutcome = outcome; bestMarket = market; break; }
-                    if (!wantsOver && !wantsHalf) { bestOutcome = outcome; bestMarket = market; break; }
+                    availableMarkets.push({
+                        eventId: event.eventId,
+                        match: `${event.homeTeamName} vs ${event.awayTeamName}`,
+                        marketName: market.desc || market.name || "Main",
+                        outcomeName: outcome.desc || "Outcome",
+                        odds: outcome.odds,
+                        marketId: market.id,
+                        outcomeId: outcome.id,
+                        specifier: market.specifier || null
+                    });
                 }
-                if (bestOutcome) break;
-            }
-            
-            // Fallback if specific market not found
-            if (!bestOutcome && wantsOver) {
-                for (const market of event.markets) {
-                    for (const outcome of market.outcomes) {
-                        if ((outcome.desc || "").toLowerCase().includes('over')) { bestOutcome = outcome; bestMarket = market; break; }
-                    }
-                    if (bestOutcome) break;
-                }
-            }
-
-            if (bestOutcome && bestMarket) {
-                const homeForm = await getTeamForm(event.homeTeamName);
-                const awayForm = await getTeamForm(event.awayTeamName);
-                let formDifference = homeForm.score - awayForm.score;
-                if (!isBasketball) formDifference += 2; 
-
-                validSelections.push({
-                    eventId: event.eventId,
-                    match: `${event.homeTeamName} (${homeForm.formString}) vs ${event.awayTeamName} (${awayForm.formString})`,
-                    marketId: String(bestMarket.id),
-                    outcomeId: String(bestOutcome.id),
-                    specifier: bestMarket.specifier || undefined,
-                    odds: parseFloat(bestOutcome.odds),
-                    formDiff: formDifference,
-                    actualMarket: bestMarket.desc || bestMarket.name
-                });
             }
         }
 
-        if (validSelections.length < 2) return res.status(400).json({ error: "Not enough active games found matching your prompt." });
+        // 3. Send to Gemini AI for Analysis
+        const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
+        
+        const systemPrompt = `You are an elite sports betting AI analyst. 
+        You have a list of available live bets from SportyBet.
+        User Request: "${userPrompt}"
+        
+        Available Bets JSON: ${JSON.stringify(availableMarkets)}
+        
+        Your Task:
+        1. Analyze the user's request carefully. If they ask for "First Half Over", only pick bets where marketName or outcomeName includes "1st Half" or "Over".
+        2. If they ask for "Safe", pick the lowest odds. If they ask for "Accumulator", pick higher odds.
+        3. Select exactly the number of games the user asked for (default to 5 if not specified).
+        4. Return a JSON object with this EXACT structure:
+        {
+            "reasoning": [
+                { "match": "Team A vs Team B", "explanation": "Why I picked this based on the user's prompt." }
+            ],
+            "selected": [
+                { "eventId": "id1", "marketId": "1", "outcomeId": "1", "specifier": null }
+            ]
+        }`;
 
-        validSelections.sort((a, b) => b.formDiff - a.formDiff);
-        let requestedGames = 5;
-        const matchNum = prompt.match(/\d+/);
-        if (matchNum) requestedGames = parseInt(matchNum[0]);
+        const result = await model.generateContent(systemPrompt);
+        const aiText = result.response.text();
+        
+        // Clean and parse JSON
+        const jsonMatch = aiText.match(/\{[\s\S]*\}/);
+        if (!jsonMatch) throw new Error("AI returned invalid format.");
+        const aiData = JSON.parse(jsonMatch[0]);
 
-        const finalSelection = validSelections.slice(0, requestedGames);
-        const generated = await tryBookGroup(finalSelection, finalSelection, true, new Set());
+        if (!aiData.selected || aiData.selected.length < 2) {
+            return res.status(400).json({ error: "AI could not find suitable matches for your prompt." });
+        }
 
-        if (!generated.success) return res.status(400).json({ error: "SportyBet rejected the combination." });
+        // 4. Generate Code
+        const generated = await tryBookGroup(aiData.selected, aiData.selected, true, new Set());
 
-        const reasoning = finalSelection.map(m => ({
-            match: m.match,
-            explanation: `Picked ${m.actualMarket} at odds ${m.odds}. Selected based on team momentum and form.`
-        }));
+        if (!generated.success) {
+            return res.status(400).json({ error: "SportyBet rejected the AI's combination. (Matches might be suspended)." });
+        }
 
-        res.json({ reasoning, code: generated.newCode, url: generated.url, odds: generated.odds });
-    } catch (e) { res.status(500).json({ error: "Analysis failed." }); }
+        res.json({ 
+            reasoning: aiData.reasoning,
+            code: generated.newCode,
+            url: generated.url,
+            odds: generated.odds
+        });
+
+    } catch (e) {
+        console.error("AI Error:", e);
+        res.status(500).json({ error: "AI analysis failed. Please try again." });
+    }
 });
 
 // ==========================================
-// 6. SPORTYBET MANUAL LOGIC (With Balanced Shuffle)
+// 6. SPORTYBET BOOKING LOGIC
 // ==========================================
 function formatSelectionsForSportyBet(group) {
     return group.map(g => {
-        const sel = { eventId: g.eventId, marketId: g.marketId, outcomeId: g.outcomeId };
+        const sel = { eventId: g.eventId, marketId: String(g.marketId), outcomeId: String(g.outcomeId) };
         if (g.specifier && g.specifier.trim() !== '') sel.specifier = g.specifier;
         return sel;
     });
@@ -291,14 +275,20 @@ async function tryBookGroup(initialGroup, fullPool, isStrict, usedIds) {
         const formattedSelections = formatSelectionsForSportyBet(currentGroup);
         try {
             const payload = { products: [1], source: "web", acceptOddsChanges: true, stake: 10, orderType: 2, selections: formattedSelections };
-            const bookRes = await fetch(`${BASE}/api/ng/orders/share`, { method: 'POST', headers: HEADERS, body: JSON.stringify(payload) });
-            const bookData = await bookRes.json();
+            const bookRes = await axios.post(`${BASE}/api/ng/orders/share`, payload, { headers: HEADERS });
+            const bookData = bookRes.data;
             const generatedCode = bookData.data && bookData.data.shareCode;
+            
             if (bookData && bookData.bizCode === 10000 && generatedCode) {
                 let computedOdds = 1;
-                currentGroup.forEach(g => { if (g.odds > 0) computedOdds *= g.odds; });
-                return { success: true, newCode: generatedCode, url: `http://www.sportybet.com/ng/?shareCode=${generatedCode}`, odds: computedOdds.toFixed(2) };
+                currentGroup.forEach(g => {
+                    // Try to find odds in the original object if passed from AI
+                    let oddVal = g.odds ? parseFloat(g.odds) : 0;
+                    if (oddVal > 0) computedOdds *= oddVal;
+                });
+                return { success: true, newCode: generatedCode, url: `http://www.sportybet.com/ng/?shareCode=${generatedCode}`, odds: computedOdds > 1 ? computedOdds.toFixed(2) : 'See App' };
             } 
+            
             if (bookData && bookData.data && bookData.data.unavailableOutcomes) {
                 const badEventId = bookData.data.unavailableOutcomes[0].eventId;
                 deadEventIds.add(badEventId);
@@ -311,7 +301,10 @@ async function tryBookGroup(initialGroup, fullPool, isStrict, usedIds) {
                     }
                 }
             } else { return { success: false }; }
-        } catch (err) { return { success: false }; }
+        } catch (err) { 
+            console.log("Booking error:", err.message);
+            return { success: false }; 
+        }
         await new Promise(r => setTimeout(r, 2500));
     }
     return { success: false };
@@ -332,7 +325,6 @@ async function checkLimit(email) {
     return { allowed: true, isPremium: false, remaining: 0 };
 }
 
-// STRICT SPLIT
 app.post('/api/split', authenticateToken, async (req, res) => {
     try {
         const { originalCode, groupSize, maxGroups } = req.body;
@@ -343,7 +335,6 @@ app.post('/api/split', authenticateToken, async (req, res) => {
         if (!matches || matches.length < groupSize) return res.status(400).json({ error: "Not enough matches in code." });
         
         const generated = [];
-        // Use Fisher-Yates shuffle
         let availablePool = [...matches].sort(() => Math.random() - 0.5); 
         let globalUsedIds = new Set();
         
@@ -363,7 +354,6 @@ app.post('/api/split', authenticateToken, async (req, res) => {
     } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// BALANCED SHUFFLE
 app.post('/api/shuffle', authenticateToken, async (req, res) => {
     try {
         const { originalCode, groupSize, maxGroups } = req.body;
@@ -374,31 +364,19 @@ app.post('/api/shuffle', authenticateToken, async (req, res) => {
         if (!matches || matches.length < groupSize) return res.status(400).json({ error: "Not enough matches in code." });
         
         const generated = [];
-        
-        // The Balanced Shuffle Logic:
-        // We create a "deck" of matches. For each group, we pick random cards.
-        // To prevent one game from being in EVERY group, we track how many times a game is used
-        // and push heavily used games to the bottom of the pile.
-        
         let matchUsageCount = {}; 
         matches.forEach(m => matchUsageCount[m.eventId] = 0);
 
         for (let i = 0; i < maxGroups; i++) {
-            // Sort the pool by how many times it has been used (lowest usage first), 
-            // with a random tie-breaker to keep it shuffled.
             let poolForThisGroup = [...matches].sort((a, b) => {
                 let usageDiff = matchUsageCount[a.eventId] - matchUsageCount[b.eventId];
-                if (usageDiff !== 0) return usageDiff; // Prioritize unused games
-                return Math.random() - 0.5; // Random tie-breaker
+                if (usageDiff !== 0) return usageDiff; 
+                return Math.random() - 0.5; 
             });
 
-            // Pick the top N games
             let initialGroup = poolForThisGroup.slice(0, groupSize);
-            
-            // Mark them as used
             initialGroup.forEach(m => matchUsageCount[m.eventId]++);
 
-            // Try to book
             const result = await tryBookGroup(initialGroup, matches, false, new Set());
             if (result.success) generated.push(result);
         }

@@ -25,6 +25,9 @@
         .form-group label { display: block; margin-bottom: 8px; font-weight: bold; color: #ddd; font-size: 15px; }
         input, textarea { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #333; background: #2a2a2a; color: white; font-family: inherit; font-size: 16px; box-sizing: border-box; resize: vertical;}
         input:focus, textarea:focus { outline: none; border-color: var(--accent); }
+        
+        .row { display: flex; gap: 15px; }
+        .row .form-group { flex: 1; }
 
         .btn-ai { width: 100%; padding: 15px; background: var(--purple); color: white; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 16px; transition: 0.2s;}
         .btn-ai:hover { background: #7b1fa2; }
@@ -91,10 +94,26 @@
         <div class="card manual-section">
             <h2>🔧 Manual Split/Shuffle</h2>
             <p style="color: var(--muted); font-size: 14px; margin-top: -10px; margin-bottom: 15px;">Use this if you already have a SportyBet booking code.</p>
-            <input type="text" id="bookingCode" placeholder="e.g. V4WNW6" style="text-transform: uppercase;" autocomplete="off">
+            
+            <div class="form-group">
+                <input type="text" id="bookingCode" placeholder="e.g. V4WNW6" style="text-transform: uppercase;" autocomplete="off">
+            </div>
+
+            <!-- Added inputs back for manual split/shuffle -->
+            <div class="row">
+                <div class="form-group">
+                    <label>Matches per Code</label>
+                    <input type="number" id="groupSize" value="5" min="2" max="50">
+                </div>
+                <div class="form-group">
+                    <label>Max Codes</label>
+                    <input type="number" id="maxGroups" value="2" min="1" max="10">
+                </div>
+            </div>
+
             <div class="btn-group">
                 <button class="btn-split" onclick="processCode('split')">STRICT SPLIT</button>
-                <button class="btn-shuffle" onclick="processCode('shuffle')">SHUFFLE</button>
+                <button class="btn-shuffle" onclick="processCode('shuffle')">BALANCED SHUFFLE</button>
             </div>
         </div>
 
@@ -166,6 +185,12 @@
         checkLogin();
     }
 
+    // Handle Session Expiry Cleanly
+    function handleSessionExpiry() {
+        alert("Your session expired. Please log in again.");
+        logout();
+    }
+
     async function runAIAnalysis() {
         const prompt = document.getElementById('aiPrompt').value.trim();
         const token = localStorage.getItem('token');
@@ -183,6 +208,9 @@
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
                 body: JSON.stringify({ userPrompt: prompt })
             });
+            
+            if (res.status === 403) return handleSessionExpiry();
+
             const data = await res.json();
             
             if (data.error) { 
@@ -214,6 +242,8 @@
 
     async function processCode(action) {
         const code = document.getElementById('bookingCode').value.trim();
+        const groupSize = parseInt(document.getElementById('groupSize').value);
+        const maxGroups = parseInt(document.getElementById('maxGroups').value);
         const token = localStorage.getItem('token');
         const resultsDiv = document.getElementById('results');
         
@@ -225,8 +255,15 @@
             const response = await fetch('/api/' + action, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                body: JSON.stringify({ originalCode: code, groupSize: 5, maxGroups: 2 })
+                body: JSON.stringify({ 
+                    originalCode: code, 
+                    groupSize: groupSize, 
+                    maxGroups: maxGroups 
+                })
             });
+
+            if (response.status === 403) return handleSessionExpiry();
+
             const data = await response.json();
             
             if (response.ok && data.codes) {
@@ -251,6 +288,9 @@
             const response = await fetch('/api/subscribe', { 
                 method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` } 
             });
+
+            if (response.status === 403) return handleSessionExpiry();
+
             const data = await response.json();
             
             if (data.url) { 

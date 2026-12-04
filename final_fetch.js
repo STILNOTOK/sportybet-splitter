@@ -19,7 +19,7 @@ const BASE_URL = process.env.BASE_URL || 'http://localhost:9000';
 const MONGO_URI = process.env.MONGO_URI || 'mongodb+srv://<user>:<password>@cluster0.xxxxx.mongodb.net/sportybet';
 const JWT_SECRET = process.env.JWT_SECRET || 'super_secret_key_123';
 
-// Initialize Gemini (Free AI)
+// Initialize Gemini
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
 
 const HEADERS = {
@@ -121,28 +121,28 @@ app.get('/verify-payment', async (req, res) => {
 });
 
 // ==========================================
-// 5. AI ENGINE (Using Axios + Gemini)
+// 5. DEEP FETCH & AI ENGINE
 // ==========================================
-async function fetchUpcomingEvents(sportId) {
-    try {
-        const timestamp = Date.now();
-        const url = `https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents?sportId=${sportId}&marketId=1&productId=3&pageSize=50&pageNum=1&order=0&_t=${timestamp}`;
-        
-        // Use Axios for better Cloudflare bypass
-        const response = await axios.get(url, { headers: HEADERS });
-        
-        if (response.data && response.data.data && response.data.data.tournaments) {
-            let allEvents = [];
-            response.data.data.tournaments.forEach(t => {
-                if (t.events) allEvents = allEvents.concat(t.events);
-            });
-            return allEvents;
+
+// NEW: Fetches up to 3 pages (150+ matches) to ensure we have a massive pool
+async function fetchAllUpcomingEvents(sportId) {
+    let allEvents = [];
+    for (let page = 1; page <= 3; page++) {
+        try {
+            const timestamp = Date.now();
+            const url = `https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents?sportId=${sportId}&marketId=1&productId=3&pageSize=50&pageNum=${page}&order=0&_t=${timestamp}`;
+            const response = await axios.get(url, { headers: HEADERS });
+            
+            if (response.data && response.data.data && response.data.data.tournaments) {
+                response.data.data.tournaments.forEach(t => {
+                    if (t.events) allEvents = allEvents.concat(t.events);
+                });
+            }
+        } catch (e) {
+            console.log(`Error fetching page ${page}:`, e.message);
         }
-        return null;
-    } catch (e) {
-        console.log("SportyBet fetch error:", e.message);
-        return null;
     }
+    return allEvents;
 }
 
 app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
@@ -156,13 +156,14 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
         const isBasketball = prompt.includes('basketball');
         const sportId = isBasketball ? 'sr:sport:2' : 'sr:sport:1';
 
-        // 1. Fetch Live Matches
-        const rawEvents = await fetchUpcomingEvents(sportId);
+        // 1. Deep Fetch (Multiple Pages)
+        const rawEvents = await fetchAllUpcomingEvents(sportId);
+        
         if (!rawEvents || rawEvents.length === 0) {
-            return res.status(400).json({ error: "Could not fetch matches. SportyBet might be blocking the request. Try again later." });
+            return res.status(400).json({ error: "Could not fetch matches. SportyBet might be blocking." });
         }
 
-        // 2. Format Matches for the AI
+        // 2. Extract ALL Markets for the AI to choose from
         let availableMarkets = [];
         for (const event of rawEvents) {
             if (!event.markets) continue;
@@ -182,58 +183,101 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
             }
         }
 
-        // 3. Send to Gemini AI for Analysis
-        const model = genAI.getGenerativeModel({ model: "gemini-1.5-flash" });
-        
-        const systemPrompt = `You are an elite sports betting AI analyst. 
-        You have a list of available live bets from SportyBet.
-        User Request: "${userPrompt}"
-        
-        Available Bets JSON: ${JSON.stringify(availableMarkets)}
-        
-        Your Task:
-        1. Analyze the user's request carefully. If they ask for "First Half Over", only pick bets where marketName or outcomeName includes "1st Half" or "Over".
-        2. If they ask for "Safe", pick the lowest odds. If they ask for "Accumulator", pick higher odds.
-        3. Select exactly the number of games the user asked for (default to 5 if not specified).
-        4. Return a JSON object with this EXACT structure:
-        {
-            "reasoning": [
-                { "match": "Team A vs Team B", "explanation": "Why I picked this based on the user's prompt." }
-            ],
-            "selected": [
-                { "eventId": "id1", "marketId": "1", "outcomeId": "1", "specifier": null }
-            ]
-        }`;
+        let finalSelection = [];
+        let reasoning = [];
 
-        const result = await model.generateContent(systemPrompt);
-        const aiText = result.response.text();
-        
-        // Clean and parse JSON
-        const jsonMatch = aiText.match(/\{[\s\S]*\}/);
-        if (!jsonMatch) throw new Error("AI returned invalid format.");
-        const aiData = JSON.parse(jsonMatch[0]);
+        // 3. Try Gemini AI First
+        try {
+            const model = genAI.getGenerativeModel({ 
+                model: "gemini-2.0-flash",
+                generationConfig: { responseMimeType: "application/json", temperature: 0.2 }
+            });
+            
+            const systemPrompt = `You are an elite sports betting AI. 
+            User Request: "${userPrompt}".
+            
+            Available Bets JSON: ${JSON.stringify(availableMarkets)}
+            
+            Analyze the list. If the user asks for "Safe", pick lowest odds. If they ask for "First Half Over", ONLY pick marketName/outcomeName that match. Pick the requested number of games (default 5).
+            
+            Return JSON:
+            {
+                "reasoning": [{ "match": "A vs B", "explanation": "Why picked" }],
+                "selected": [{ "eventId": "id1", "marketId": "1", "outcomeId": "1", "specifier": null }]
+            }`;
 
-        if (!aiData.selected || aiData.selected.length < 2) {
-            return res.status(400).json({ error: "AI could not find suitable matches for your prompt." });
+            const result = await model.generateContent(systemPrompt);
+            let aiText = result.response.text().replace(/```json/g, '').replace(/```/g, '').trim();
+            const jsonMatch = aiText.match(/\{[\s\S]*\}/);
+            
+            if (jsonMatch) {
+                const aiData = JSON.parse(jsonMatch[0]);
+                if (aiData.selected && aiData.selected.length >= 2) {
+                    finalSelection = aiData.selected;
+                    reasoning = aiData.reasoning;
+                }
+            }
+        } catch (aiError) {
+            console.log("Gemini failed, falling back to Custom Math AI:", aiError.message);
         }
 
-        // 4. Generate Code
-        const generated = await tryBookGroup(aiData.selected, aiData.selected, true, new Set());
+        // 4. Fallback to Custom Math AI (If Gemini fails or returns empty)
+        if (finalSelection.length < 2) {
+            const wantsHalf = prompt.includes('half');
+            const wantsOver = prompt.includes('over');
+            
+            // Filter matches based on keywords
+            let filtered = availableMarkets.filter(m => {
+                const mName = m.marketName.toLowerCase();
+                const oName = m.outcomeName.toLowerCase();
+                if (wantsHalf && !mName.includes('half')) return false;
+                if (wantsOver && !oName.includes('over')) return false;
+                return true;
+            });
+
+            // If strict filter is too small, relax it
+            if (filtered.length < 2) filtered = availableMarkets;
+
+            // Sort by lowest odds (safest)
+            filtered.sort((a, b) => parseFloat(a.odds) - parseFloat(b.odds));
+
+            let requestedGames = 5;
+            const matchNum = prompt.match(/\d+/);
+            if (matchNum) requestedGames = parseInt(matchNum[0]);
+
+            // Remove duplicates
+            const seen = new Set();
+            const unique = [];
+            for (const m of filtered) {
+                if (!seen.has(m.eventId)) { unique.push(m); seen.add(m.eventId); }
+            }
+
+            finalSelection = unique.slice(0, requestedGames).map(m => ({
+                eventId: m.eventId, marketId: m.marketId, outcomeId: m.outcomeId, specifier: m.specifier
+            }));
+
+            reasoning = unique.slice(0, requestedGames).map(m => ({
+                match: m.match,
+                explanation: `Custom Math AI Fallback: Picked ${m.marketName} (${m.outcomeName}) at odds ${m.odds}.`
+            }));
+        }
+
+        if (finalSelection.length < 2) {
+            return res.status(400).json({ error: "Not enough active games found matching your prompt." });
+        }
+
+        // 5. Generate Code
+        const generated = await tryBookGroup(finalSelection, finalSelection, true, new Set());
 
         if (!generated.success) {
             return res.status(400).json({ error: "SportyBet rejected the AI's combination. (Matches might be suspended)." });
         }
 
-        res.json({ 
-            reasoning: aiData.reasoning,
-            code: generated.newCode,
-            url: generated.url,
-            odds: generated.odds
-        });
+        res.json({ reasoning, code: generated.newCode, url: generated.url, odds: generated.odds });
 
     } catch (e) {
-        console.error("AI Error:", e);
-        res.status(500).json({ error: "AI analysis failed. Please try again." });
+        console.error("AI Route Error:", e);
+        res.status(500).json({ error: "Analysis failed. Please try again." });
     }
 });
 
@@ -282,7 +326,6 @@ async function tryBookGroup(initialGroup, fullPool, isStrict, usedIds) {
             if (bookData && bookData.bizCode === 10000 && generatedCode) {
                 let computedOdds = 1;
                 currentGroup.forEach(g => {
-                    // Try to find odds in the original object if passed from AI
                     let oddVal = g.odds ? parseFloat(g.odds) : 0;
                     if (oddVal > 0) computedOdds *= oddVal;
                 });

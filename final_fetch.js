@@ -89,7 +89,7 @@ function authenticateToken(req, res, next) {
 }
 
 // ==========================================
-// 4. PAYSTACK (Added Channels for Transfer/USSD)
+// 4. PAYSTACK (Forced Channels)
 // ==========================================
 app.post('/api/subscribe', authenticateToken, async (req, res) => {
     const email = req.user.email; 
@@ -100,8 +100,8 @@ app.post('/api/subscribe', authenticateToken, async (req, res) => {
             body: JSON.stringify({ 
                 email, 
                 plan: PLAN_CODE, 
-                // FIX: Add payment channels
-                channels: ["card", "bank", "bank_transfer", "ussd", "qr", "mobile_money"],
+                // Force all possible channels
+                channels: ["card", "bank", "ussd", "bank_transfer", "mobile_money", "qr"],
                 callback_url: `${BASE_URL}/verify-payment?email=${encodeURIComponent(email)}` 
             })
         });
@@ -127,22 +127,29 @@ app.get('/verify-payment', async (req, res) => {
 });
 
 // ==========================================
-// 5. DEEP FETCH & AI ENGINE
+// 5. DEEP FETCH & AI ENGINE (Fetching 1X2 and 1st Half)
 // ==========================================
 async function fetchAllUpcomingEvents(sportId) {
     let allEvents = [];
-    for (let page = 1; page <= 3; page++) {
-        try {
-            const timestamp = Date.now();
-            const url = `https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents?sportId=${sportId}&marketId=1&productId=3&pageSize=50&pageNum=${page}&order=0&_t=${timestamp}`;
-            const response = await axios.get(url, { headers: HEADERS });
-            
-            if (response.data && response.data.data && response.data.data.tournaments) {
-                response.data.data.tournaments.forEach(t => {
-                    if (t.events) allEvents = allEvents.concat(t.events);
-                });
+    // Fetch both Main Market (1) and 1st Half Market (8)
+    const marketIds = [1, 8]; 
+
+    for (const mId of marketIds) {
+        for (let page = 1; page <= 2; page++) {
+            try {
+                const timestamp = Date.now();
+                const url = `https://www.sportybet.com/api/ng/factsCenter/pcUpcomingEvents?sportId=${sportId}&marketId=${mId}&productId=3&pageSize=50&pageNum=${page}&order=0&_t=${timestamp}`;
+                const response = await axios.get(url, { headers: HEADERS });
+                
+                if (response.data && response.data.data && response.data.data.tournaments) {
+                    response.data.data.tournaments.forEach(t => {
+                        if (t.events) allEvents = allEvents.concat(t.events);
+                    });
+                }
+            } catch (e) {
+                console.log(`Error fetching market ${mId} page ${page}:`, e.message);
             }
-        } catch (e) {}
+        }
     }
     return allEvents;
 }
@@ -163,6 +170,7 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
             return res.status(400).json({ error: "Could not fetch matches. SportyBet might be blocking." });
         }
 
+        // Extract markets
         let availableMarkets = [];
         for (const event of rawEvents) {
             if (!event.markets) continue;
@@ -185,28 +193,26 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
         let finalSelection = [];
         let reasoning = [];
 
-        // 3. Try Gemini AI
+        // Try Gemini AI
         try {
             const model = genAI.getGenerativeModel({ 
                 model: "gemini-2.0-flash",
                 generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
             });
             
-            // STRICT PROMPT: Force the AI to match the exact market
             const systemPrompt = `You are an elite sports betting AI. 
             User Request: "${userPrompt}".
-            
             Available Bets JSON: ${JSON.stringify(availableMarkets)}
             
             CRITICAL INSTRUCTIONS:
-            1. If the user asks for "First Half Over", you MUST ONLY select outcomes where marketName or outcomeName contains BOTH "1st Half" (or "First Half") AND "Over". DO NOT select 1X2 or Moneyline options.
-            2. If the user asks for "Safe", pick the lowest odds.
-            3. Use your internal knowledge of the teams' recent form, scoring averages, and pace of play to pick the games most likely to go OVER the specified line.
-            4. Select exactly the number of games requested (default 5).
+            1. If the user asks for "First Half Over", you MUST look for marketName "1H Over/Under" or "First Half" and outcome "Over". 
+            2. If no "First Half" markets are available in the JSON, you are allowed to fallback to Full Time "Over" markets instead so the user still gets a code.
+            3. Use your internal knowledge of the teams to pick the games most likely to go OVER the line.
+            4. Select exactly the requested number of games (default 5).
             
             Return JSON:
             {
-                "reasoning": [{ "match": "A vs B", "explanation": "Why picked based on form and market" }],
+                "reasoning": [{ "match": "A vs B", "explanation": "Why picked" }],
                 "selected": [{ "eventId": "id1", "marketId": "1", "outcomeId": "1", "specifier": null }]
             }`;
 
@@ -225,24 +231,24 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
             console.log("Gemini failed, falling back to Custom Math AI:", aiError.message);
         }
 
-        // 4. STRICT FALLBACK (If AI fails or returns wrong markets)
+        // Fallback to Custom Math AI if Gemini fails
         if (finalSelection.length < 2) {
             const wantsHalf = prompt.includes('half');
             const wantsOver = prompt.includes('over');
-            const wantsUnder = prompt.includes('under');
             
-            // Strict filter
             let filtered = availableMarkets.filter(m => {
                 const combinedText = `${m.marketName} ${m.outcomeName}`.toLowerCase();
                 if (wantsHalf && !combinedText.includes('half')) return false;
                 if (wantsOver && !combinedText.includes('over')) return false;
-                if (wantsUnder && !combinedText.includes('under')) return false;
                 return true;
             });
 
-            if (filtered.length < 2) return res.status(400).json({ error: "Not enough active games found matching your exact market request." });
+            // If strict filter is empty, relax it (fallback to any over)
+            if (filtered.length < 2 && wantsOver) {
+                filtered = availableMarkets.filter(m => m.outcomeName.toLowerCase().includes('over'));
+            }
+            if (filtered.length < 2) filtered = availableMarkets;
 
-            // Sort by lowest odds (safest)
             filtered.sort((a, b) => parseFloat(a.odds) - parseFloat(b.odds));
 
             let requestedGames = 5;

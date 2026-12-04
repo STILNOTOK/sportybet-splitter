@@ -89,7 +89,7 @@ function authenticateToken(req, res, next) {
 }
 
 // ==========================================
-// 4. PAYSTACK
+// 4. PAYSTACK (Added Channels for Transfer/USSD)
 // ==========================================
 app.post('/api/subscribe', authenticateToken, async (req, res) => {
     const email = req.user.email; 
@@ -97,7 +97,13 @@ app.post('/api/subscribe', authenticateToken, async (req, res) => {
         const response = await fetch('https://api.paystack.co/transaction/initialize', {
             method: 'POST',
             headers: { Authorization: `Bearer ${PAYSTACK_SECRET}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, plan: PLAN_CODE, callback_url: `${BASE_URL}/verify-payment?email=${encodeURIComponent(email)}` })
+            body: JSON.stringify({ 
+                email, 
+                plan: PLAN_CODE, 
+                // FIX: Add payment channels
+                channels: ["card", "bank", "bank_transfer", "ussd", "qr", "mobile_money"],
+                callback_url: `${BASE_URL}/verify-payment?email=${encodeURIComponent(email)}` 
+            })
         });
         const data = await response.json();
         if (!data.status) return res.status(400).json({ error: data.message });
@@ -123,8 +129,6 @@ app.get('/verify-payment', async (req, res) => {
 // ==========================================
 // 5. DEEP FETCH & AI ENGINE
 // ==========================================
-
-// NEW: Fetches up to 3 pages (150+ matches) to ensure we have a massive pool
 async function fetchAllUpcomingEvents(sportId) {
     let allEvents = [];
     for (let page = 1; page <= 3; page++) {
@@ -138,9 +142,7 @@ async function fetchAllUpcomingEvents(sportId) {
                     if (t.events) allEvents = allEvents.concat(t.events);
                 });
             }
-        } catch (e) {
-            console.log(`Error fetching page ${page}:`, e.message);
-        }
+        } catch (e) {}
     }
     return allEvents;
 }
@@ -156,14 +158,11 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
         const isBasketball = prompt.includes('basketball');
         const sportId = isBasketball ? 'sr:sport:2' : 'sr:sport:1';
 
-        // 1. Deep Fetch (Multiple Pages)
         const rawEvents = await fetchAllUpcomingEvents(sportId);
-        
         if (!rawEvents || rawEvents.length === 0) {
             return res.status(400).json({ error: "Could not fetch matches. SportyBet might be blocking." });
         }
 
-        // 2. Extract ALL Markets for the AI to choose from
         let availableMarkets = [];
         for (const event of rawEvents) {
             if (!event.markets) continue;
@@ -186,23 +185,28 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
         let finalSelection = [];
         let reasoning = [];
 
-        // 3. Try Gemini AI First
+        // 3. Try Gemini AI
         try {
             const model = genAI.getGenerativeModel({ 
                 model: "gemini-2.0-flash",
-                generationConfig: { responseMimeType: "application/json", temperature: 0.2 }
+                generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
             });
             
+            // STRICT PROMPT: Force the AI to match the exact market
             const systemPrompt = `You are an elite sports betting AI. 
             User Request: "${userPrompt}".
             
             Available Bets JSON: ${JSON.stringify(availableMarkets)}
             
-            Analyze the list. If the user asks for "Safe", pick lowest odds. If they ask for "First Half Over", ONLY pick marketName/outcomeName that match. Pick the requested number of games (default 5).
+            CRITICAL INSTRUCTIONS:
+            1. If the user asks for "First Half Over", you MUST ONLY select outcomes where marketName or outcomeName contains BOTH "1st Half" (or "First Half") AND "Over". DO NOT select 1X2 or Moneyline options.
+            2. If the user asks for "Safe", pick the lowest odds.
+            3. Use your internal knowledge of the teams' recent form, scoring averages, and pace of play to pick the games most likely to go OVER the specified line.
+            4. Select exactly the number of games requested (default 5).
             
             Return JSON:
             {
-                "reasoning": [{ "match": "A vs B", "explanation": "Why picked" }],
+                "reasoning": [{ "match": "A vs B", "explanation": "Why picked based on form and market" }],
                 "selected": [{ "eventId": "id1", "marketId": "1", "outcomeId": "1", "specifier": null }]
             }`;
 
@@ -221,22 +225,22 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
             console.log("Gemini failed, falling back to Custom Math AI:", aiError.message);
         }
 
-        // 4. Fallback to Custom Math AI (If Gemini fails or returns empty)
+        // 4. STRICT FALLBACK (If AI fails or returns wrong markets)
         if (finalSelection.length < 2) {
             const wantsHalf = prompt.includes('half');
             const wantsOver = prompt.includes('over');
+            const wantsUnder = prompt.includes('under');
             
-            // Filter matches based on keywords
+            // Strict filter
             let filtered = availableMarkets.filter(m => {
-                const mName = m.marketName.toLowerCase();
-                const oName = m.outcomeName.toLowerCase();
-                if (wantsHalf && !mName.includes('half')) return false;
-                if (wantsOver && !oName.includes('over')) return false;
+                const combinedText = `${m.marketName} ${m.outcomeName}`.toLowerCase();
+                if (wantsHalf && !combinedText.includes('half')) return false;
+                if (wantsOver && !combinedText.includes('over')) return false;
+                if (wantsUnder && !combinedText.includes('under')) return false;
                 return true;
             });
 
-            // If strict filter is too small, relax it
-            if (filtered.length < 2) filtered = availableMarkets;
+            if (filtered.length < 2) return res.status(400).json({ error: "Not enough active games found matching your exact market request." });
 
             // Sort by lowest odds (safest)
             filtered.sort((a, b) => parseFloat(a.odds) - parseFloat(b.odds));
@@ -245,7 +249,6 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
             const matchNum = prompt.match(/\d+/);
             if (matchNum) requestedGames = parseInt(matchNum[0]);
 
-            // Remove duplicates
             const seen = new Set();
             const unique = [];
             for (const m of filtered) {
@@ -258,7 +261,7 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
 
             reasoning = unique.slice(0, requestedGames).map(m => ({
                 match: m.match,
-                explanation: `Custom Math AI Fallback: Picked ${m.marketName} (${m.outcomeName}) at odds ${m.odds}.`
+                explanation: `Custom Math AI Fallback: Strictly matched ${m.marketName} (${m.outcomeName}) at odds ${m.odds}.`
             }));
         }
 
@@ -266,7 +269,6 @@ app.post('/api/ai-autonomous-bet', authenticateToken, async (req, res) => {
             return res.status(400).json({ error: "Not enough active games found matching your prompt." });
         }
 
-        // 5. Generate Code
         const generated = await tryBookGroup(finalSelection, finalSelection, true, new Set());
 
         if (!generated.success) {
